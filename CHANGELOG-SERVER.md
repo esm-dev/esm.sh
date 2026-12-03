@@ -1,5 +1,11 @@
 # Server Changelog
 
+## v140_4
+
+* Fix relative module worker URLs so MapLibre GL can load its worker. (#1518)
+* Keep package exports such as `langsmith/client` and `langsmith/client.mjs` distinct when they resolve to different files. (#1519)
+* Purge idle npm packages when disk space is low. Packages in use by running builds are kept. (#1522)
+
 ## v140_3
 
 * Add `npmStoreTTL` and `NPM_STORE_TTL` to control idle package expiry in seconds. Increase the default from one hour to one day. (#1506)
