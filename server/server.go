@@ -116,6 +116,8 @@ func Start() {
 	if config.CustomLandingPage.Origin != "" {
 		handler = customLandingPage(&config.CustomLandingPage, handler)
 	}
+	handler = pprofRouter(handler)
+	handler = websiteRouter(esmStorage, logger, handler)
 	if config.Compress {
 		handler = withCompress(handler)
 	}
@@ -123,7 +125,6 @@ func Start() {
 		handler = withAccessLog(accessLogger, handler)
 	}
 	handler = corsMiddleware(config.CorsAllowOrigins, handler)
-	handler = pprofRouter(handler)
 	handler = withRecovery(logger, handler)
 
 	// start the http server

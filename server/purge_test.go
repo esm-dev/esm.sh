@@ -415,36 +415,37 @@ func TestPurgeFloatingSpecifier(t *testing.T) {
 
 func enablePurgeOAuth(t *testing.T) {
 	t.Helper()
-	previous := config.PurgeAPI
-	config.PurgeAPI = PurgeAPIConfig{Enable: true, GithubClientID: "client-id", GithubClientSecret: "client-secret"}
-	t.Cleanup(func() { config.PurgeAPI = previous })
+	previous := *config
+	config.GithubClientID, config.GithubClientSecret = "client-id", "client-secret"
+	t.Cleanup(func() { *config = previous })
 }
 
 func TestPurgeSession(t *testing.T) {
-	oldSecret := config.PurgeAPI.GithubClientSecret
-	config.PurgeAPI.GithubClientSecret = "test-secret"
-	defer func() { config.PurgeAPI.GithubClientSecret = oldSecret }()
+	enablePurgeOAuth(t)
+	oldSecret := config.GithubClientSecret
+	config.GithubClientSecret = "test-secret"
+	defer func() { config.GithubClientSecret = oldSecret }()
 
-	session := &purgeSession{Login: "octocat", ExpiresAt: time.Now().Add(time.Hour).Unix()}
-	value := signPurgeSession(session)
-	if got := parsePurgeSession(value); got == nil || got.Login != "octocat" {
+	session := &githubSession{Login: "octocat", ExpiresAt: time.Now().Add(time.Hour).Unix()}
+	value := signGithubSession(session)
+	if got := parseGithubSession(value); got == nil || got.Login != "octocat" {
 		t.Fatalf("expected a valid session, got %+v", got)
 	}
 
 	// a tampered signature must be rejected
 	tampered := []byte(value)
 	tampered[len(tampered)-1] ^= 1
-	if parsePurgeSession(string(tampered)) != nil {
+	if parseGithubSession(string(tampered)) != nil {
 		t.Fatal("expected a tampered session to be rejected")
 	}
 	// an expired session must be rejected
-	expired := signPurgeSession(&purgeSession{Login: "octocat", ExpiresAt: time.Now().Add(-time.Minute).Unix()})
-	if parsePurgeSession(expired) != nil {
+	expired := signGithubSession(&githubSession{Login: "octocat", ExpiresAt: time.Now().Add(-time.Minute).Unix()})
+	if parseGithubSession(expired) != nil {
 		t.Fatal("expected an expired session to be rejected")
 	}
 	// a session signed with another secret must be rejected
-	config.PurgeAPI.GithubClientSecret = "other-secret"
-	if parsePurgeSession(value) != nil {
+	config.GithubClientSecret = "other-secret"
+	if parseGithubSession(value) != nil {
 		t.Fatal("expected a session signed with another secret to be rejected")
 	}
 }
@@ -457,7 +458,7 @@ func TestPurgeOAuthLoginRedirect(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "https://esm.sh/purge/login", nil)
-	purgeOAuthLogin(w, r)
+	githubOAuthLogin(w, r)
 	res := w.Result()
 	if res.StatusCode != http.StatusFound {
 		t.Fatalf("expected a redirect, got %d", res.StatusCode)
@@ -500,7 +501,7 @@ func TestPurgeOAuthCallback(t *testing.T) {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`{"login":"octocat"}`))
+			w.Write([]byte(`{"id":42,"login":"octocat"}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -518,20 +519,30 @@ func TestPurgeOAuthCallback(t *testing.T) {
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "https://esm.sh/purge/callback?code=abc&state=state", nil)
 	r.AddCookie(&http.Cookie{Name: purgeOAuthStateCookie, Value: "state"})
-	purgeOAuthCallback(w, r, logger)
+	githubOAuthCallback(w, r, logger)
 	res := w.Result()
 	if res.StatusCode != http.StatusFound || res.Header.Get("Location") != "/purge" {
 		t.Fatalf("expected a redirect to /purge, got %d %q", res.StatusCode, res.Header.Get("Location"))
 	}
 	var sessionCookie *http.Cookie
 	for _, cookie := range res.Cookies() {
-		if cookie.Name == purgeSessionCookie {
+		if cookie.Name == githubSessionCookie {
 			sessionCookie = cookie
 		}
 	}
-	if sessionCookie == nil || parsePurgeSession(sessionCookie.Value) == nil || parsePurgeSession(sessionCookie.Value).Login != "octocat" {
+	if sessionCookie == nil || parseGithubSession(sessionCookie.Value) == nil || parseGithubSession(sessionCookie.Value).Login != "octocat" {
 		t.Fatalf("expected a signed session for octocat, got %+v", sessionCookie)
 	}
+	w = httptest.NewRecorder()
+	r = httptest.NewRequest(http.MethodGet, "https://esm.sh/purge/callback?code=abc&state=cli.state", nil)
+	r.AddCookie(&http.Cookie{Name: purgeOAuthStateCookie, Value: "cli.state"})
+	githubOAuthCallback(w, r, logger)
+	_, token, _ := strings.Cut(strings.TrimSpace(w.Body.String()), "\n")
+	session := parseGithubSession(token)
+	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || session == nil || session.ID != 42 {
+		t.Fatal("CLI callback did not issue a private session for GitHub user 42")
+	}
+
 }
 
 func TestPurgeOAuthCallbackRejectsBadState(t *testing.T) {
@@ -546,21 +557,21 @@ func TestPurgeOAuthCallbackRejectsBadState(t *testing.T) {
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "https://esm.sh/purge/callback?code=abc&state=forged", nil)
 	r.AddCookie(&http.Cookie{Name: purgeOAuthStateCookie, Value: "state"})
-	purgeOAuthCallback(w, r, logger)
+	githubOAuthCallback(w, r, logger)
 	if location := w.Result().Header.Get("Location"); !strings.Contains(location, "error=") {
 		t.Fatalf("expected an error redirect, got %q", location)
 	}
 }
 
 func TestCloudflarePurge(t *testing.T) {
-	oldZone, oldToken, oldBase := config.PurgeAPI.CloudflareZoneID, config.PurgeAPI.CloudflareAPIToken, cloudflareAPIBaseURL
+	oldZone, oldToken, oldBase := config.CloudflareZoneID, config.CloudflareAPIToken, cloudflareAPIBaseURL
 	oldWorkDir := config.WorkDir
 	defer func() {
-		config.PurgeAPI.CloudflareZoneID, config.PurgeAPI.CloudflareAPIToken, cloudflareAPIBaseURL = oldZone, oldToken, oldBase
+		config.CloudflareZoneID, config.CloudflareAPIToken, cloudflareAPIBaseURL = oldZone, oldToken, oldBase
 		config.WorkDir = oldWorkDir
 	}()
-	config.PurgeAPI.CloudflareZoneID = "zone"
-	config.PurgeAPI.CloudflareAPIToken = "token"
+	config.CloudflareZoneID = "zone"
+	config.CloudflareAPIToken = "token"
 	config.WorkDir = t.TempDir()
 
 	var requests []map[string][]string
@@ -636,12 +647,12 @@ func TestCloudflarePurge(t *testing.T) {
 }
 
 func TestCloudflarePurgeResponse(t *testing.T) {
-	oldZone, oldToken, oldBase := config.PurgeAPI.CloudflareZoneID, config.PurgeAPI.CloudflareAPIToken, cloudflareAPIBaseURL
+	oldZone, oldToken, oldBase := config.CloudflareZoneID, config.CloudflareAPIToken, cloudflareAPIBaseURL
 	defer func() {
-		config.PurgeAPI.CloudflareZoneID, config.PurgeAPI.CloudflareAPIToken, cloudflareAPIBaseURL = oldZone, oldToken, oldBase
+		config.CloudflareZoneID, config.CloudflareAPIToken, cloudflareAPIBaseURL = oldZone, oldToken, oldBase
 	}()
-	config.PurgeAPI.CloudflareZoneID = "zone"
-	config.PurgeAPI.CloudflareAPIToken = "token"
+	config.CloudflareZoneID = "zone"
+	config.CloudflareAPIToken = "token"
 
 	for _, test := range []struct {
 		name    string

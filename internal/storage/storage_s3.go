@@ -339,6 +339,27 @@ func (s3 *s3Storage) GetContext(ctx context.Context, name string) (content io.Re
 	return
 }
 
+func (s3 *s3Storage) Create(ctx context.Context, name string, data []byte) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, "PUT", s3.apiEndpoint+"/"+escapePath(name), bytes.NewReader(data))
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("If-None-Match", "*")
+	resp, err := s3.do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusPreconditionFailed {
+		return false, nil
+	}
+	if resp.StatusCode >= 400 {
+		return false, parseS3Error(resp)
+	}
+	s3.markPut(name)
+	return true, nil
+}
+
 func (s3 *s3Storage) Put(name string, content io.Reader) (err error) {
 	return s3.PutContext(context.Background(), name, content)
 }
@@ -728,7 +749,7 @@ func (s3 *s3Storage) isMissing(name string) bool {
 
 // addMiss records a 404 of S3, seq is the put sequence of the key before the request.
 func (s3 *s3Storage) addMiss(name string, seq uint32) {
-	if s3.misses != nil {
+	if s3.misses != nil && !strings.HasPrefix(name, "websites/") {
 		s3.misses.Add(maphash.String(missSeed, name), struct{}{})
 		// [warning] check after the add, a put that ended in between has already removed its miss
 		if s3.putSeq(name).Load() != seq {

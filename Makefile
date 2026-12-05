@@ -6,7 +6,7 @@ run/cli/tidy:
 
 run/server: config.json
 	@rm -rf .esmd/log
-	@rm -rf .esmd/storage
+	@if [ -d .esmd/storage ]; then find .esmd/storage -mindepth 1 -maxdepth 1 ! -name websites -exec rm -rf {} +; fi
 	@go run -tags debug server/esmd/main.go --config=config.json
 
 test/server:

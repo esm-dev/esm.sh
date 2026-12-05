@@ -81,7 +81,7 @@ func TestPurgeAPICredentials(t *testing.T) {
 	}{
 		{"env", `{}`, [4]string{"env-client", "env-secret", "env-zone", "env-token"}},
 		{"config", `{"purgeAPI":{"githubClientId":"client","githubClientSecret":"secret","cloudflareZoneId":"zone","cloudflareApiToken":"token"}}`, [4]string{"client", "secret", "zone", "token"}},
-		{"mixed", `{"purgeAPI":{"githubClientId":"client","githubClientSecret":"","cloudflareZoneId":"zone","cloudflareApiToken":""}}`, [4]string{"client", "env-secret", "zone", "env-token"}},
+		{"mixed", `{"githubClientId":"client","cloudflareZoneId":"zone"}`, [4]string{"client", "env-secret", "zone", "env-token"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var c Config
@@ -89,7 +89,7 @@ func TestPurgeAPICredentials(t *testing.T) {
 				t.Fatal(err)
 			}
 			normalizeConfig(&c)
-			got := [4]string{c.PurgeAPI.GithubClientID, c.PurgeAPI.GithubClientSecret, c.PurgeAPI.CloudflareZoneID, c.PurgeAPI.CloudflareAPIToken}
+			got := [4]string{c.GithubClientID, c.GithubClientSecret, c.CloudflareZoneID, c.CloudflareAPIToken}
 			if got != test.want {
 				t.Fatalf("purge credentials = %v, want %v", got, test.want)
 			}

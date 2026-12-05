@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/netip"
@@ -26,6 +27,12 @@ var (
 
 // Config represents the configuration of esm.sh server.
 type Config struct {
+	WebsiteHost        string `json:"websiteHost"`
+	GithubClientID     string `json:"githubClientId"`
+	GithubClientSecret string `json:"githubClientSecret"`
+	CloudflareZoneID   string `json:"cloudflareZoneId"`
+	CloudflareAPIToken string `json:"cloudflareApiToken"`
+
 	Port                uint16                       `json:"port"`
 	TlsPort             uint16                       `json:"tlsPort"`
 	CdnOrigin           string                       `json:"cdnOrigin"`
@@ -316,18 +323,11 @@ func normalizeConfig(config *Config) {
 	}
 	purgeAPI := &config.PurgeAPI
 	purgeAPI.Enable = !(bytes.Equal(purgeAPI.EnableRaw, []byte("false")) || os.Getenv("PURGE_CACHE") == "false")
-	if purgeAPI.GithubClientID == "" {
-		purgeAPI.GithubClientID = os.Getenv("PURGE_GITHUB_CLIENT_ID")
-	}
-	if purgeAPI.GithubClientSecret == "" {
-		purgeAPI.GithubClientSecret = os.Getenv("PURGE_GITHUB_CLIENT_SECRET")
-	}
-	if purgeAPI.CloudflareZoneID == "" {
-		purgeAPI.CloudflareZoneID = os.Getenv("PURGE_CLOUDFLARE_ZONE_ID")
-	}
-	if purgeAPI.CloudflareAPIToken == "" {
-		purgeAPI.CloudflareAPIToken = os.Getenv("PURGE_CLOUDFLARE_API_TOKEN")
-	}
+	config.WebsiteHost = strings.ToLower(strings.TrimSuffix(cmp.Or(config.WebsiteHost, os.Getenv("WEBSITE_HOST"), "local"), "."))
+	config.GithubClientID = cmp.Or(config.GithubClientID, purgeAPI.GithubClientID, os.Getenv("GITHUB_CLIENT_ID"), os.Getenv("PURGE_GITHUB_CLIENT_ID"))
+	config.GithubClientSecret = cmp.Or(config.GithubClientSecret, purgeAPI.GithubClientSecret, os.Getenv("GITHUB_CLIENT_SECRET"), os.Getenv("PURGE_GITHUB_CLIENT_SECRET"))
+	config.CloudflareZoneID = cmp.Or(config.CloudflareZoneID, purgeAPI.CloudflareZoneID, os.Getenv("CLOUDFLARE_ZONE_ID"), os.Getenv("PURGE_CLOUDFLARE_ZONE_ID"))
+	config.CloudflareAPIToken = cmp.Or(config.CloudflareAPIToken, purgeAPI.CloudflareAPIToken, os.Getenv("CLOUDFLARE_API_TOKEN"), os.Getenv("PURGE_CLOUDFLARE_API_TOKEN"))
 	config.Compress = !(bytes.Equal(config.CompressRaw, []byte("false")) || os.Getenv("COMPRESS") == "false")
 	config.SourceMap = !(bytes.Equal(config.SourceMapRaw, []byte("false")) || (os.Getenv("SOURCEMAP") == "false" || os.Getenv("SOURCE_MAP") == "false"))
 	config.Minify = !(bytes.Equal(config.MinifyRaw, []byte("false")) || os.Getenv("MINIFY") == "false")

@@ -23,7 +23,7 @@ type LoaderOutput struct {
 
 func runLoaderContext(ctx context.Context, loaderJsPath string, filename string, code string) (out *LoaderOutput, err error) {
 	denoPath := resolveDenoPath(config.WorkDir)
-	err = doOnce("check-deno", func() (err error) {
+	err = doOnce("check-deno:"+denoPath, func() (err error) {
 		return checkDenoPath(denoPath)
 	})
 	if err != nil {

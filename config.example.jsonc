@@ -11,6 +11,17 @@
   // Required when `tlsPort` is enabled; automatic certificates are restricted to this hostname.
   "cdnOrigin": "",
 
+  // Route website subdomains to the server. Local development defaults to <appid>.local.
+  "websiteHost": "local",
+
+  // GitHub OAuth credentials for website deployment and package purging.
+  "githubClientId": "",
+  "githubClientSecret": "",
+
+  // Cloudflare zone and API token for purging website hosts and package prefixes.
+  "cloudflareZoneId": "",
+  "cloudflareApiToken": "",
+
   // Allowed CORS origins, default is allow all origins.
   // Note: A valid origin must be a valid URL, including the protocol, domain, and port. e.g. "https://example.com".
   "corsAllowOrigins": [],
@@ -104,17 +115,7 @@
   "purgeAPI": {
     // Enable cache purging (`POST /purge`), default is true.
     // Can also be disabled with the `PURGE_CACHE=false` environment variable.
-    "enable": true,
-
-    // Require GitHub sign-in when both credentials are set. Proof-of-work is still required.
-    // Can also be provided with `PURGE_GITHUB_CLIENT_ID` / `PURGE_GITHUB_CLIENT_SECRET`.
-    "githubClientId": "",
-    "githubClientSecret": "",
-
-    // Purge Cloudflare package prefixes for exact versions when both credentials are set.
-    // Can also be provided with `PURGE_CLOUDFLARE_ZONE_ID` / `PURGE_CLOUDFLARE_API_TOKEN`.
-    "cloudflareZoneId": "",
-    "cloudflareApiToken": ""
+    "enable": true
   },
 
   // The global npm registry, default is "https://registry.npmjs.org/".

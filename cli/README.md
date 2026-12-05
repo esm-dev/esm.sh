@@ -31,6 +31,21 @@ Or use `npx esm.sh` without installation:
 npx esm.sh [command]
 ```
 
+### Deploy a website
+
+Run these commands in the directory that contains your `index.html`.
+
+```sh
+esm.sh login
+esm.sh deploy
+```
+
+Open the login URL, sign in with GitHub, and paste the token into the CLI. The session lasts 24 hours. On the first deploy the CLI saves the server-issued app ID in `index.html`. Commit this change to publish future versions to the same URL. To deploy a different directory, run `esm.sh deploy ./site`.
+
+Use a browser import map with your esm.sh imports. Link directly to JavaScript, TypeScript, JSX, TSX, Vue, Svelte and CSS files. A stylesheet containing `@import "tailwindcss";` enables Tailwind. Each account can create 100 websites. Each release can contain 100 files totaling up to 50 MiB before compression. Hidden files, `node_modules`, and symbolic links are skipped.
+
+A file named `about.html` serves `/about`. Add a `404.html` for missing pages or put only `@index.html` in it to serve the SPA entry point.
+
 ### Usage
 
 ```
@@ -39,6 +54,8 @@ Usage: esm.sh [command] [options]
 
 Commands:
   add [...imports]      Add imports to the "importmap" script in index.html
+  login                 Sign in with GitHub
+  deploy [directory]    Deploy a no-build website
   tidy                  Clean up and optimize the "importmap" script in index.html
 
 Options:

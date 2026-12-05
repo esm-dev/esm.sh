@@ -194,8 +194,8 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 				}
 				// optional GitHub OAuth gate, stacked on top of the proof-of-work
 				limiterKey := "ip:" + remoteIP(r)
-				if purgeOAuthEnabled() {
-					session := purgeSessionFromRequest(r)
+				if githubOAuthEnabled() {
+					session := githubSessionFromRequest(r)
 					if session == nil {
 						writeJSON(w, 401, map[string]any{"code": 401, "message": "GitHub login required", "login": "/purge/login"})
 						return
@@ -543,19 +543,19 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 
 		case "/purge/auth.json":
 			login := ""
-			if session := purgeSessionFromRequest(r); session != nil {
+			if session := githubSessionFromRequest(r); session != nil {
 				login = session.Login
 			}
 			header.Set("Cache-Control", "no-store")
-			writeJSON(w, 200, map[string]any{"github": purgeOAuthEnabled(), "login": login})
+			writeJSON(w, 200, map[string]any{"github": githubOAuthEnabled(), "login": login})
 			return
 
-		case "/purge/login":
-			purgeOAuthLogin(w, r)
+		case "/login", "/purge/login":
+			githubOAuthLogin(w, r)
 			return
 
 		case "/purge/callback":
-			purgeOAuthCallback(w, r, logger)
+			githubOAuthCallback(w, r, logger)
 			return
 
 		case "/purge/logout":
@@ -810,7 +810,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 					pathKind = RawFile
 				}
 			default:
-				if (ext != "" && assetExts[ext[1:]]) || isLicenseFile(pathname) {
+				if (ext != "" && npm.AssetExts[ext[1:]]) || isLicenseFile(pathname) {
 					pathKind = RawFile
 				}
 			}
@@ -1180,7 +1180,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 							return
 						}
 						var entry BuildEntry
-						if ext := path.Ext(esmPath.SubPath); len(ext) > 1 && assetExts[ext[1:]] && b.pkgJson.Exports.Len() > 0 {
+						if ext := path.Ext(esmPath.SubPath); len(ext) > 1 && npm.AssetExts[ext[1:]] && b.pkgJson.Exports.Len() > 0 {
 							fsys, err := fs.RealFS(fs.RealFSOptions{AbsWorkingDir: b.wd})
 							if err != nil {
 								writeStatus(w, 500, err.Error())

@@ -11,6 +11,8 @@ Usage: esm.sh [command] [options]
 
 Commands:
   add [...imports]      Add imports to the "importmap" script in index.html
+  login                 Sign in with GitHub
+  deploy [directory]    Deploy a no-build website
   tidy                  Clean up and optimize the "importmap" script in index.html
 
 Options:
@@ -28,6 +30,11 @@ func Run() {
 		Add()
 	case "tidy":
 		Tidy()
+	case "login", "deploy":
+		if err := websiteCommand(command); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case "version":
 		fmt.Println("esm.sh CLI " + VERSION)
 	default:
