@@ -13,6 +13,7 @@ Commands:
   add [...imports]      Add imports to the "importmap" script in index.html
   login                 Sign in with GitHub
   deploy [directory]    Deploy a no-build website
+  purge <package|url>   Purge the cache for a package
   tidy                  Clean up and optimize the "importmap" script in index.html
 
 Options:
@@ -30,8 +31,8 @@ func Run() {
 		Add()
 	case "tidy":
 		Tidy()
-	case "login", "deploy":
-		if err := websiteCommand(command); err != nil {
+	case "login", "deploy", "purge":
+		if err := remoteCommand(command); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

@@ -25,16 +25,16 @@ To configure the server, create a `config.json` file then pass it to the server 
 
 You can find all the server options in [config.example.jsonc](./config.example.jsonc).
 
+Client IPs come from the connection by default. Behind a reverse proxy, set `trustedProxies` to its CIDRs, for example `["127.0.0.1/32", "::1/128"]` for a local proxy. Forwarded addresses are checked from right to left through those proxies. Configure the proxy to append the actual client address to `X-Forwarded-For`, or overwrite `X-Real-IP` when it does not send `X-Forwarded-For`. Only list networks you control or trust.
+
 ### Cache Purge
 
-Cache purging is enabled by default. Open `/purge` on your server to refresh a package's cache:
+Run `esm.sh login` and `esm.sh purge <package|url>` to refresh a package on your server. Set `ESM_SH_ORIGIN` to your server’s origin for both commands.
 
 - An exact version removes its builds, source maps, type declarations, build metadata, and local npm store copy.
 - A bare name, dist-tag, range, date, or GitHub branch only refreshes version resolution. Existing builds are reused if the version has not changed.
 
-Every `POST /purge` requires a single-use proof-of-work challenge from `GET /pow/challenge?scope=purge`, valid for two minutes. The page solves it automatically; scripts can follow the [API example](./README.md#purge-cache) using your server's origin. Requests are limited to five per minute per client IP, or per GitHub account when login is enabled.
-
-Client IPs come from the connection by default. Behind a reverse proxy, set `trustedProxies` to its CIDRs, for example `["127.0.0.1/32", "::1/128"]` for a local proxy. Forwarded addresses are checked from right to left through those proxies. Configure the proxy to append the actual client address to `X-Forwarded-For`, or overwrite `X-Real-IP` when it does not send `X-Forwarded-For`. Only list networks you control or trust.
+The purge API accepts a GitHub login token and a JSON body containing the package URL or specifier. Each GitHub account can make five purge requests per minute. See the [API example](./README.md#purge-cache).
 
 Set the shared credentials in `config.json`.
 
@@ -44,20 +44,17 @@ Set the shared credentials in `config.json`.
   "githubClientId": "",
   "githubClientSecret": "",
   "cloudflareZoneId": "",
-  "cloudflareApiToken": "",
-  "purgeAPI": { "enable": true }
+  "cloudflareApiToken": ""
 }
 ```
 
-Set `purgeAPI.enable` to `false` or `PURGE_CACHE=false` to disable purging (`POST /purge` returns 403). Top-level credentials take precedence over the older nested fields and environment variables.
-
 #### GitHub Login
 
-To require login, [create a GitHub OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app) with your server's public origin as its homepage and `https://cdn.example.com/purge/callback` as its authorization callback URL. Replace `cdn.example.com` with your hostname.
+For deploy and purge, [create a GitHub OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app) with your server's public origin as its homepage and `https://cdn.example.com/login` as its authorization callback URL. Replace `cdn.example.com` with your hostname.
 
 Set both `githubClientId` and `githubClientSecret`, or `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. Set `cdnOrigin` or `CDN_ORIGIN` to your public origin, such as `https://cdn.example.com`, so OAuth redirects use the correct origin behind a proxy.
 
-The purge page then requires GitHub sign-in. Any signed-in GitHub user can purge packages; package ownership is not checked. API clients need the signed session cookie as well as a solved proof-of-work challenge.
+If you already have an OAuth app for this server, update its callback URL to `/login` on the public origin. Both CLI commands accept the token issued by `esm.sh login` for 30 days.
 
 #### Cloudflare Cache Purging
 
@@ -65,7 +62,7 @@ Set both `cloudflareZoneId` and `cloudflareApiToken`, or `CLOUDFLARE_ZONE_ID` an
 
 Exact-version purges also [purge Cloudflare by prefix](https://developers.cloudflare.com/cache/how-to/purge-cache/purge_by_prefix/) for the package's normal and external-all paths, including subpaths, build arguments and query-string variants. Prefix purging is available on all Cloudflare plans. Floating specifiers only refresh resolution at the origin. Cloudflare request failures are logged without failing the origin purge; repeating the purge retries the same prefixes even after origin artifacts have been removed.
 
-Add the [cache bypass rule](#5-bypass-cache-for-purge-endpoints) below to keep challenges and login responses out of the CDN cache.
+Keep login and API responses out of the CDN cache with the [cache bypass rule](#5-bypass-cache-for-login-and-api-requests).
 
 ## Website hosting
 
@@ -152,8 +149,7 @@ Available environment variables:
 - `NPM_TOKEN`: The access token for the global NPM registry.
 - `NPM_USER`: The access user for the global NPM registry.
 - `NPM_PASSWORD`: The access password for the global NPM registry.
-- `PURGE_CACHE`: Enable cache purging, default is `true`.
-- `GITHUB_CLIENT_ID`: The GitHub OAuth app client ID for [purge login](#github-login).
+- `GITHUB_CLIENT_ID`: The GitHub OAuth app client ID for [CLI login](#github-login).
 - `GITHUB_CLIENT_SECRET`: The GitHub OAuth app client secret. Both GitHub settings are required to enable login.
 - `CLOUDFLARE_ZONE_ID`: The Cloudflare zone ID for [cache purging](#cloudflare-cache-purging).
 - `CLOUDFLARE_API_TOKEN`: The Cloudflare API token with Cache Purge permission. Both Cloudflare settings are required to enable edge purging.
@@ -242,14 +238,12 @@ If you used the old rule, purge the affected URLs without query strings from Clo
 > [!NOTE]
 > Since Cloudflare does not respect the `Vary` header, we need to bypass the cache for Node/Deno/Bun runtime.
 
-#### 5. Bypass Cache for Purge Endpoints
+#### 5. Bypass Cache for Login and API Requests
 
 Set this rule to **"Bypass cache"** and place it after the cache eligibility rules, since the [last matching rule takes precedence](https://developers.cloudflare.com/cache/how-to/cache-rules/order/):
 
 ```ruby
 (http.request.uri.path eq "/login") or
 (http.request.uri.path eq "/deploy") or
-(http.request.uri.path eq "/purge") or
-(starts_with(http.request.uri.path, "/purge/")) or
-(http.request.uri.path eq "/pow/challenge")
+(http.request.uri.path eq "/purge")
 ```

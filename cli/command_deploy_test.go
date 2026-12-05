@@ -15,7 +15,7 @@ import (
 	"github.com/esm-dev/esm.sh/internal/website"
 )
 
-func TestLoginAndDeploy(t *testing.T) {
+func TestLoginDeployAndPurge(t *testing.T) {
 	dir := t.TempDir()
 	site := filepath.Join(dir, "site")
 	if err := os.Mkdir(site, 0755); err != nil {
@@ -36,8 +36,17 @@ func TestLoginAndDeploy(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
-		case "/purge/auth.json":
+		case "/login":
+			if r.Method != http.MethodGet {
+				t.Errorf("login method %s", r.Method)
+			}
 			io.WriteString(w, `{"login":"test-user"}`)
+		case "/purge":
+			var body map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body) != 1 || body["url"] != "@scope/pkg@1.2.3" || r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
+				t.Error("incorrect purge request", body, err)
+			}
+			io.WriteString(w, `{"package":"@scope/pkg","version":"1.2.3"}`)
 		case "/deploy":
 			if r.ContentLength == 0 {
 				reservations++
@@ -64,14 +73,20 @@ func TestLoginAndDeploy(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	for _, command := range []string{"login", "deploy", "deploy"} {
+	for _, command := range []string{"login", "deploy", "deploy", "purge"} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", command)
+		if command == "purge" {
+			cmd.Args = append(cmd.Args, "@scope/pkg@1.2.3")
+		}
 		cmd.Dir = site
 		cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "ESM_SH_ORIGIN="+srv.URL, "HOME="+dir, "XDG_CONFIG_HOME="+dir, "AppData="+dir)
 		cmd.Stdin = bytes.NewBufferString("test-session\n")
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: %s %v", command, output, err)
+		}
+		if command == "purge" && !bytes.Contains(output, []byte("Purged @scope/pkg@1.2.3")) {
+			t.Fatal(string(output))
 		}
 		if command == "deploy" && !bytes.Contains(output, []byte(fmt.Sprintf("version %d", version))) {
 			t.Fatal(string(output))

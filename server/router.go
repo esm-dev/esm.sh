@@ -188,38 +188,15 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 				return
 
 			case "/purge":
-				if !config.PurgeAPI.Enable {
-					writeStatus(w, 403, "cache purge is disabled")
+				session := requireGithubLogin(w, r)
+				if session == nil {
 					return
-				}
-				// optional GitHub OAuth gate, stacked on top of the proof-of-work
-				limiterKey := "ip:" + remoteIP(r)
-				if githubOAuthEnabled() {
-					session := githubSessionFromRequest(r)
-					if session == nil {
-						writeJSON(w, 401, map[string]any{"code": 401, "message": "GitHub login required", "login": "/purge/login"})
-						return
-					}
-					limiterKey = "user:" + session.Login
 				}
 				var req purgeRequest
 				err := json.NewDecoder(io.LimitReader(r.Body, MB)).Decode(&req)
 				r.Body.Close()
 				if err != nil {
 					writeJSONError(w, 400, "require valid json body")
-					return
-				}
-				limited := false
-				if !powVerify("purge", req.Challenge, req.Nonce, func() bool {
-					// count the quota after the proof-of-work, cheap invalid requests must not use up a shared IP's quota
-					limited = !purgeRateAllowed(limiterKey)
-					return !limited
-				}) {
-					if limited {
-						writeJSONError(w, 429, "too many purge requests, please try again later")
-					} else {
-						writeJSONError(w, 400, "invalid or expired proof-of-work challenge")
-					}
 					return
 				}
 				pathname, err := parsePurgeInput(req.URL)
@@ -230,6 +207,10 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 				esmPath, _, _, _, _, err := parseEsmPathSyntax(pathname)
 				if err != nil {
 					writeJSONError(w, 400, err.Error())
+					return
+				}
+				if !purgeRateAllowed(session.ID) {
+					writeJSONError(w, 429, "too many purge requests, please try again later")
 					return
 				}
 				cacheKeys := deleteCacheItemsWithPrefix("404:" + esmPath.PkgName + "@")
@@ -253,7 +234,6 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 					return
 				}
 				resp.CacheKeys = append(resp.CacheKeys, cacheKeys...)
-				header.Set("Cache-Control", ccMustRevalidate)
 				writeJSON(w, 200, resp)
 				return
 
@@ -515,51 +495,17 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			writeBody(w, data)
 			return
 
+		case "/login":
+			githubOAuthLogin(w, r, logger)
+			return
+
 		case "/purge":
-			data, err := embedFS.ReadFile("embed/purge.html")
-			if err != nil {
-				header.Set("Cache-Control", ccImmutable)
-				writeStatus(w, 404, "not found")
-				return
-			}
-			header.Set("Content-Type", ctHTML)
-			header.Set("Cache-Control", ccMustRevalidate)
-			writeBody(w, data)
+			header.Set("Allow", "POST")
+			writeStatus(w, http.StatusMethodNotAllowed, "use POST /purge")
 			return
 
-		case "/pow/challenge":
-			challenge, err := newPowChallenge(r.URL.Query().Get("scope"))
-			if err != nil {
-				if errors.Is(err, errUnknownPowScope) {
-					writeStatus(w, 400, err.Error())
-				} else {
-					writeStatus(w, 500, err.Error())
-				}
-				return
-			}
-			header.Set("Cache-Control", "no-store")
-			writeJSON(w, 200, challenge)
-			return
-
-		case "/purge/auth.json":
-			login := ""
-			if session := githubSessionFromRequest(r); session != nil {
-				login = session.Login
-			}
-			header.Set("Cache-Control", "no-store")
-			writeJSON(w, 200, map[string]any{"github": githubOAuthEnabled(), "login": login})
-			return
-
-		case "/login", "/purge/login":
-			githubOAuthLogin(w, r)
-			return
-
-		case "/purge/callback":
-			githubOAuthCallback(w, r, logger)
-			return
-
-		case "/purge/logout":
-			purgeOAuthLogout(w, r)
+		case "/purge/login", "/purge/callback", "/purge/auth.json", "/purge/logout", "/pow/challenge":
+			writeStatus(w, http.StatusNotFound, "not found")
 			return
 		}
 

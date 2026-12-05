@@ -56,11 +56,8 @@ func websiteRouter(store storage.Storage, db *websiteDB, logger *log.Logger, nex
 }
 
 func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *log.Logger) {
-	w.Header().Set("Cache-Control", "no-store")
-	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	session := parseGithubSession(token)
-	if session == nil || session.ID <= 0 || !bearer {
-		writeJSONError(w, 401, "run esm.sh login first")
+	session := requireGithubLogin(w, r)
+	if session == nil {
 		return
 	}
 	if r.ContentLength == 0 {

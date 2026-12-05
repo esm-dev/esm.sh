@@ -27,6 +27,8 @@ func TestCommandExitStatus(t *testing.T) {
 		{args: []string{"tidy"}, html: `<script type="importmap">invalid</script>`, err: "invalid importmap script"},
 		{args: []string{"add", "--help"}},
 		{args: []string{"tidy", "--help"}},
+		{args: []string{"purge", "--help"}},
+		{args: []string{"purge"}, err: "Usage: esm.sh purge <package|url>"},
 	} {
 		t.Run(strings.Join(tc.args, " ")+tc.html, func(t *testing.T) {
 			t.Chdir(t.TempDir())

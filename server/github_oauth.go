@@ -2,6 +2,7 @@ package server
 
 import (
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -17,12 +18,8 @@ import (
 )
 
 const (
-	githubSessionCookie   = "purge_session"
-	purgeOAuthStateCookie = "purge_oauth_state"
-	cliTokenTTL           = 30 * 24 * time.Hour
-	purgeSessionTTL       = 24 * time.Hour
-	purgeOAuthStateTTL    = 10 * time.Minute
-	purgeOAuthScope       = "read:user"
+	githubStateCookie = "github_oauth_state"
+	cliTokenTTL       = 30 * 24 * time.Hour
 )
 
 var (
@@ -73,102 +70,74 @@ func parseGithubSession(value string) *githubSession {
 	if err := json.Unmarshal([]byte(raw), &session); err != nil {
 		return nil
 	}
-	if session.Login == "" || time.Now().Unix() >= session.ExpiresAt {
+	if session.ID <= 0 || session.Login == "" || time.Now().Unix() >= session.ExpiresAt {
 		return nil
 	}
 	return &session
 }
 
-func githubSessionFromRequest(r *http.Request) *githubSession {
-	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
-		return parseGithubSession(token)
-	}
-	cookie, err := r.Cookie(githubSessionCookie)
-	if err != nil {
-		return nil
-	}
-	return parseGithubSession(cookie.Value)
-}
-
-func setPurgeCookie(w http.ResponseWriter, r *http.Request, name string, value string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     name,
-		Value:    value,
-		Path:     "/purge",
-		MaxAge:   maxAge,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   strings.HasPrefix(getOrigin(r), "https://"),
-	})
-}
-
-func purgeRedirect(w http.ResponseWriter, location string) {
+func requireGithubLogin(w http.ResponseWriter, r *http.Request) *githubSession {
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Location", location)
-	w.WriteHeader(http.StatusFound)
+	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		if session := parseGithubSession(token); session != nil {
+			return session
+		}
+	}
+	w.Header().Set("WWW-Authenticate", "Bearer")
+	writeJSON(w, http.StatusUnauthorized, map[string]any{"code": 401, "message": "run esm.sh login first", "login": "/login"})
+	return nil
 }
 
-func githubOAuthLogin(w http.ResponseWriter, r *http.Request) {
+func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Header.Get("Authorization") != "" {
+		if session := requireGithubLogin(w, r); session != nil {
+			writeJSON(w, http.StatusOK, session)
+		}
+		return
+	}
 	if !githubOAuthEnabled() {
-		writeStatus(w, 404, "GitHub OAuth is not configured")
+		writeJSONError(w, http.StatusServiceUnavailable, "GitHub OAuth is not configured")
 		return
 	}
-	state := randomHex(16)
-	if r.URL.Path == "/login" {
-		state = "cli." + state
-	}
-	setPurgeCookie(w, r, purgeOAuthStateCookie, state, int(purgeOAuthStateTTL.Seconds()))
-	query := url.Values{
-		"client_id":    {config.GithubClientID},
-		"redirect_uri": {getOrigin(r) + "/purge/callback"},
-		"scope":        {purgeOAuthScope},
-		"state":        {state},
-	}
-	purgeRedirect(w, githubOAuthAuthorizeURL+"?"+query.Encode())
-}
-
-func githubOAuthCallback(w http.ResponseWriter, r *http.Request, logger *log.Logger) {
-	if !githubOAuthEnabled() {
-		writeStatus(w, 404, "GitHub OAuth is not configured")
+	origin := getOrigin(r)
+	redirectURI := origin + "/login"
+	cookie := &http.Cookie{Name: githubStateCookie, Path: "/login", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(origin, "https://")}
+	query := r.URL.Query()
+	if !query.Has("state") && !query.Has("code") && !query.Has("error") {
+		cookie.Value, cookie.MaxAge = rand.Text(), 600
+		http.SetCookie(w, cookie)
+		params := url.Values{
+			"client_id":    {config.GithubClientID},
+			"redirect_uri": {redirectURI},
+			"scope":        {"read:user"},
+			"state":        {cookie.Value},
+		}
+		http.Redirect(w, r, githubOAuthAuthorizeURL+"?"+params.Encode(), http.StatusFound)
 		return
 	}
-	fail := func(message string) {
-		purgeRedirect(w, "/purge?error="+url.QueryEscape(message))
-	}
-	stateCookie, err := r.Cookie(purgeOAuthStateCookie)
-	if err != nil || stateCookie.Value == "" || stateCookie.Value != r.URL.Query().Get("state") {
-		fail("invalid oauth state")
+	state, err := r.Cookie(githubStateCookie)
+	if err != nil || state.Value == "" || state.Value != query.Get("state") {
+		writeStatus(w, http.StatusBadRequest, "invalid OAuth state")
 		return
 	}
-	setPurgeCookie(w, r, purgeOAuthStateCookie, "", -1)
-	code := r.URL.Query().Get("code")
-	if code == "" {
-		fail("missing oauth code")
+	cookie.MaxAge = -1
+	http.SetCookie(w, cookie)
+	if query.Has("error") || query.Get("code") == "" {
+		writeStatus(w, http.StatusBadRequest, "GitHub sign-in was not completed")
 		return
 	}
-	session, err := githubUserSession(code, getOrigin(r)+"/purge/callback")
+	session, err := githubUserSession(query.Get("code"), redirectURI)
 	if err != nil {
-		logger.Errorf("purge oauth callback: %v", err)
-		fail("failed to sign in with GitHub")
+		logger.Errorf("GitHub login: %v", err)
+		writeJSONError(w, http.StatusBadGateway, "failed to sign in with GitHub")
 		return
 	}
-	if strings.HasPrefix(stateCookie.Value, "cli.") {
-		session.ExpiresAt = time.Now().Add(cliTokenTTL).Unix()
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
-		fmt.Fprintln(w, "Paste this session token into esm.sh login:")
-		fmt.Fprintln(w, signGithubSession(session))
-		return
-	}
-	session.ExpiresAt = time.Now().Add(purgeSessionTTL).Unix()
-	setPurgeCookie(w, r, githubSessionCookie, signGithubSession(session), int(purgeSessionTTL.Seconds()))
-	purgeRedirect(w, "/purge")
-}
-
-func purgeOAuthLogout(w http.ResponseWriter, r *http.Request) {
-	setPurgeCookie(w, r, githubSessionCookie, "", -1)
-	purgeRedirect(w, "/purge")
+	session.ExpiresAt = time.Now().Add(cliTokenTTL).Unix()
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+	fmt.Fprintln(w, "Paste this session token into esm.sh login:")
+	fmt.Fprintln(w, signGithubSession(session))
 }
 
 func githubRequest(req *http.Request, out any) error {

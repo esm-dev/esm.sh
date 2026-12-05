@@ -22,18 +22,21 @@ import (
 	"golang.org/x/term"
 )
 
-func websiteCommand(command string) error {
+func remoteCommand(command string) error {
 	args, help := parseCommandFlags()
+	usage := "Usage: esm.sh " + command
+	switch command {
+	case "deploy":
+		usage += " [directory]"
+	case "purge":
+		usage += " <package|url>"
+	}
 	if help {
-		if command == "login" {
-			fmt.Println("Usage: esm.sh login")
-		} else {
-			fmt.Println("Usage: esm.sh deploy [directory]")
-		}
+		fmt.Println(usage)
 		return nil
 	}
-	if len(args) > 1 || command == "login" && len(args) != 0 {
-		return errors.New("unexpected arguments")
+	if len(args) > 1 || command == "login" && len(args) != 0 || command == "purge" && (len(args) == 0 || strings.TrimSpace(args[0]) == "") {
+		return errors.New(usage)
 	}
 	origin := strings.TrimRight(os.Getenv("ESM_SH_ORIGIN"), "/")
 	if origin == "" {
@@ -65,7 +68,7 @@ func websiteCommand(command string) error {
 			return err
 		}
 		token = bytes.TrimSpace(token)
-		req, _ := http.NewRequest("GET", origin+"/purge/auth.json", nil)
+		req, _ := http.NewRequest("GET", origin+"/login", nil)
 		req.Header.Set("Authorization", "Bearer "+string(token))
 		res, err := client.Do(req)
 		if err != nil {
@@ -96,6 +99,46 @@ func websiteCommand(command string) error {
 	}
 	if err != nil {
 		return err
+	}
+	post := func(body io.Reader, contentType string, wantStatus int, result any) error {
+		req, err := http.NewRequest(http.MethodPost, origin+"/"+command, body)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+string(token))
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		if res.StatusCode != wantStatus {
+			var failure struct{ Message string }
+			json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&failure)
+			return fmt.Errorf("%s: %s %s", command, res.Status, failure.Message)
+		}
+		return json.NewDecoder(res.Body).Decode(result)
+	}
+	if command == "purge" {
+		body, err := json.Marshal(map[string]string{"url": args[0]})
+		if err != nil {
+			return err
+		}
+		var out struct {
+			Package, Version string
+			ResolutionOnly   bool
+		}
+		if err := post(bytes.NewReader(body), "application/json", http.StatusOK, &out); err != nil {
+			return err
+		}
+		if out.ResolutionOnly {
+			fmt.Printf("Refreshed version resolution for %s@%s\n", out.Package, out.Version)
+		} else {
+			fmt.Printf("Purged %s@%s\n", out.Package, out.Version)
+		}
+		return nil
 	}
 	rootDir := "."
 	if len(args) > 0 {
@@ -155,36 +198,14 @@ func websiteCommand(command string) error {
 	if err != nil {
 		return err
 	}
-	type result struct {
+	var out struct {
 		AppID   string
 		Version int
 		URL     string
-		Message string
 		Warning string
 	}
-	post := func(body io.Reader) (out result, err error) {
-		req, err := http.NewRequest("POST", origin+"/deploy", body)
-		if err != nil {
-			return
-		}
-		req.Header.Set("Authorization", "Bearer "+string(token))
-		if body != nil {
-			req.Header.Set("Content-Type", "application/gzip")
-		}
-		res, err := client.Do(req)
-		if err != nil {
-			return
-		}
-		defer res.Body.Close()
-		err = json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&out)
-		if res.StatusCode != 201 {
-			err = fmt.Errorf("deploy: %s %s", res.Status, out.Message)
-		}
-		return
-	}
 	if id == "" {
-		out, err := post(nil)
-		if err != nil {
+		if err := post(nil, "", http.StatusCreated, &out); err != nil {
 			return err
 		}
 		if !website.ValidID.MatchString(out.AppID) || len(out.AppID) > 63 {
@@ -219,8 +240,7 @@ func websiteCommand(command string) error {
 	if err != nil {
 		return err
 	}
-	out, err := post(archive)
-	if err != nil {
+	if err := post(archive, "application/gzip", http.StatusCreated, &out); err != nil {
 		return err
 	}
 	if out.Warning != "" {

@@ -48,6 +48,17 @@ Open `/?version=1` on your website to view its first deployment. The regular URL
 
 A file named `about.html` serves `/about`. Add a `404.html` for missing pages or put only `@index.html` in it to serve the SPA entry point.
 
+### Purge a package
+
+Use the same GitHub login for deploy and purge. Pass a package specifier or an esm.sh URL.
+
+```sh
+esm.sh login
+esm.sh purge react@19.0.0
+```
+
+An exact version clears its cached builds. A package name, range, or tag refreshes its version resolution.
+
 ### Usage
 
 ```
@@ -58,6 +69,7 @@ Commands:
   add [...imports]      Add imports to the "importmap" script in index.html
   login                 Sign in with GitHub
   deploy [directory]    Deploy a no-build website
+  purge <package|url>   Purge the cache for a package
   tidy                  Clean up and optimize the "importmap" script in index.html
 
 Options:

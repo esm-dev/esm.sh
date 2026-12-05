@@ -18,7 +18,7 @@ import (
 )
 
 func TestWebsiteDeployment(t *testing.T) {
-	enablePurgeOAuth(t)
+	enableGithubOAuth(t)
 	config.WebsiteHost = "local"
 	store, _, logger := newPurgeTestEnv(t)
 	db, err := openWebsiteDB(t.TempDir(), store, logger)

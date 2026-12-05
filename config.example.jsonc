@@ -111,13 +111,6 @@
 
   "npmStoreTTL": 86400,
 
-  // Cache purge API configuration.
-  "purgeAPI": {
-    // Enable cache purging (`POST /purge`), default is true.
-    // Can also be disabled with the `PURGE_CACHE=false` environment variable.
-    "enable": true
-  },
-
   // The global npm registry, default is "https://registry.npmjs.org/".
   "npmRegistry": "https://registry.npmjs.org/",
 
