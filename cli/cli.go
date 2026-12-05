@@ -14,6 +14,7 @@ Commands:
   add [...imports]      Add imports to the "importmap" script in index.html
   config [subcommand]   List, set, or unset CLI settings
   login                 Sign in with GitHub
+  serve [directory]     Run a no-build website on localhost
   deploy [directory]    Deploy a no-build website
   purge <package|url>   Purge the cache for a package
   tidy                  Clean up and optimize the "importmap" script in index.html
@@ -40,6 +41,8 @@ func Run() {
 		err = configCommand(os.Args[2:], os.Stdout)
 	case "login":
 		err = loginCommand()
+	case "serve":
+		err = serveCommand(os.Args[2:])
 	case "deploy":
 		err = deployCommand()
 	case "purge":

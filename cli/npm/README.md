@@ -51,7 +51,9 @@ esm.sh init
 cd myapp
 ```
 
-Run these commands in the directory that contains your `index.html`.
+Run `esm.sh serve` in the site directory and open `http://localhost:3000`. You can also run `esm.sh serve myapp --port 4000` from its parent. Local requests always use your current files, including requests with `?version=N`. Press Ctrl+C to stop the preview.
+
+To deploy, run these commands in the directory that contains your `index.html`.
 
 ```sh
 esm.sh login
@@ -88,6 +90,7 @@ Commands:
   add [...imports]      Add imports to the "importmap" script in index.html
   config [subcommand]   List, set, or unset CLI settings
   login                 Sign in with GitHub
+  serve [directory]     Run a no-build website on localhost
   deploy [directory]    Deploy a no-build website
   purge <package|url>   Purge the cache for a package
   tidy                  Clean up and optimize the "importmap" script in index.html

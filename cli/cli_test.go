@@ -29,6 +29,8 @@ func TestCommandExitStatus(t *testing.T) {
 		{args: []string{"tidy"}, html: `<script type="importmap">invalid</script>`, err: "invalid importmap script"},
 		{args: []string{"add", "--help"}},
 		{args: []string{"tidy", "--help"}},
+		{args: []string{"serve", "--help"}},
+		{args: []string{"serve", "one", "two"}, err: "Usage: esm.sh serve"},
 		{args: []string{"purge", "--help"}},
 		{args: []string{"purge"}, err: "Usage: esm.sh purge <package|url>"},
 	} {
