@@ -1227,8 +1227,17 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 					writeStatus(w, 403, "File Too Large")
 					return
 				}
-				etag := fmt.Sprintf(`W/"%x-%x"`, stat.ModTime().Unix(), stat.Size())
-				if ifNoneMatch := r.Header.Get("If-None-Match"); ifNoneMatch == etag {
+				jsonVariant := ""
+				if strings.HasSuffix(esmPath.SubPath, ".json") {
+					jsonVariant = "json"
+					if query.Has("module") {
+						jsonVariant = "module"
+					}
+				}
+				etag := fmt.Sprintf(`W/"%x-%x%s"`, stat.ModTime().Unix(), stat.Size(), jsonVariant)
+				header.Set("Etag", etag)
+				header.Set("Cache-Control", ccImmutable)
+				if r.Header.Get("If-None-Match") == etag {
 					w.WriteHeader(http.StatusNotModified)
 					return
 				}
@@ -1245,10 +1254,8 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 					setRawFileContentType(header, getContentType(esmPath.SubPath))
 				}
 				header.Set("Content-Length", fmt.Sprintf("%d", stat.Size()))
-				header.Set("Etag", etag)
 				header.Set("Last-Modified", stat.ModTime().UTC().Format(http.TimeFormat))
-				header.Set("Cache-Control", ccImmutable)
-				if strings.HasSuffix(esmPath.SubPath, ".json") && query.Has("module") {
+				if jsonVariant == "module" {
 					defer content.Close()
 					jsonData, err := io.ReadAll(content)
 					if err != nil {
