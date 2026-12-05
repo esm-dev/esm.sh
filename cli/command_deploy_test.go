@@ -20,16 +20,7 @@ import (
 
 func TestLoginDeployAndPurge(t *testing.T) {
 	dir := t.TempDir()
-	site := filepath.Join(dir, "site")
-	if err := os.Mkdir(site, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(site, "index.html"), []byte("<!doctype html>\n<head></head>"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(site, ".private.json"), []byte("private"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	site := filepath.Join(dir, "myapp")
 	version := 0
 	reservations := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -76,7 +67,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	for _, command := range []string{"config", "login", "deploy", "deploy", "purge"} {
+	for _, command := range []string{"init", "config", "login", "deploy", "deploy", "purge"} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", command)
 		if command == "config" {
 			cmd.Args = append(cmd.Args, "set", "cdnOrigin", srv.URL)
@@ -85,11 +76,19 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			cmd.Args = append(cmd.Args, "@scope/pkg@1.2.3")
 		}
 		cmd.Dir = site
+		if command == "init" {
+			cmd.Dir = dir
+		}
 		cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "ESM_SH_ORIGIN=", "HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+dir, "AppData="+dir)
 		cmd.Stdin = bytes.NewBufferString("test-session\n")
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: %s %v", command, output, err)
+		}
+		if command == "init" {
+			if err := os.WriteFile(filepath.Join(site, ".private.json"), []byte("private"), 0644); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if command == "login" {
 			filename := filepath.Join(dir, ".esm.sh", "authInfo")
