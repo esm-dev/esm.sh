@@ -37,7 +37,7 @@ esm.sh login
 esm.sh deploy
 ```
 
-Open the login URL, sign in with GitHub, and paste the token into the CLI. The token expires after 30 days. Run `esm.sh login` again to get a new one. On the first deploy the CLI saves the server-issued app ID in `index.html`. Commit this change to publish future versions to the same URL. To deploy a different directory, run `esm.sh deploy ./site`.
+Open the login URL, sign in with GitHub, and paste the token into the CLI. The CLI saves it in `~/.esm.sh/authInfo` under the server's origin. The token expires after 30 days. Run `esm.sh login` again to get a new one. On the first deploy the CLI saves the server-issued app ID in `index.html`. Commit this change to publish future versions to the same URL. To deploy a different directory, run `esm.sh deploy ./site`.
 
 Use a browser import map with your esm.sh imports. Link directly to JavaScript, TypeScript, JSX, TSX, Vue, Svelte and CSS files. A stylesheet containing `@import "tailwindcss";` enables Tailwind. Each account can create 100 websites. Each release can contain 100 files totaling up to 50 MiB before compression. Hidden files, `node_modules`, and symbolic links are skipped.
 

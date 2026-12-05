@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,11 +45,6 @@ func remoteCommand(command string) error {
 	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || !(u.Scheme == "https" || u.Scheme == "http" && (u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback())) {
 		return errors.New("ESM_SH_ORIGIN must be an HTTPS origin or a local HTTP origin")
 	}
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return err
-	}
-	sessionFile := filepath.Join(dir, "esm.sh", "sessions", fmt.Sprintf("%x", sha256.Sum256([]byte(origin))))
 	client := &http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	if command == "login" {
 		fmt.Printf("Open %s/login and sign in with GitHub.\nPaste the session token: ", origin)
@@ -79,24 +73,13 @@ func remoteCommand(command string) error {
 		if res.StatusCode != 200 || json.NewDecoder(res.Body).Decode(&user) != nil || user.Login == "" {
 			return errors.New("invalid or expired login")
 		}
-		if err = os.MkdirAll(filepath.Dir(sessionFile), 0700); err != nil {
-			return err
-		}
-		sessions, err := os.OpenRoot(filepath.Dir(sessionFile))
-		if err != nil {
-			return err
-		}
-		defer sessions.Close()
-		if err = replaceWebsiteFile(sessions, filepath.Base(sessionFile), token, 0600); err != nil {
+		if _, err := authToken(origin, string(token)); err != nil {
 			return err
 		}
 		fmt.Println("Signed in as " + user.Login)
 		return nil
 	}
-	token, err := os.ReadFile(sessionFile)
-	if errors.Is(err, fs.ErrNotExist) {
-		return errors.New("run esm.sh login first")
-	}
+	token, err := authToken(origin, "")
 	if err != nil {
 		return err
 	}
@@ -105,7 +88,7 @@ func remoteCommand(command string) error {
 		if err != nil {
 			return err
 		}
-		req.Header.Set("Authorization", "Bearer "+string(token))
+		req.Header.Set("Authorization", "Bearer "+token)
 		if contentType != "" {
 			req.Header.Set("Content-Type", contentType)
 		}
@@ -231,7 +214,7 @@ func remoteCommand(command string) error {
 		if !bytes.Equal(current, index) {
 			return errors.New("index.html changed during deploy")
 		}
-		if err = replaceWebsiteFile(root, "index.html", updated, info.Mode().Perm()); err != nil {
+		if err = replaceFile(root, "index.html", updated, info.Mode().Perm()); err != nil {
 			return err
 		}
 		files["index.html"] = updated
@@ -250,8 +233,8 @@ func remoteCommand(command string) error {
 	return nil
 }
 
-func replaceWebsiteFile(root *os.Root, name string, data []byte, mode fs.FileMode) error {
-	tmp := ".esm-deploy-" + rand.Text()
+func replaceFile(root *os.Root, name string, data []byte, mode fs.FileMode) error {
+	tmp := ".esm-" + rand.Text()
 	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 	if err != nil {
 		return err

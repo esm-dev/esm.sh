@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"testing"
 
 	"github.com/esm-dev/esm.sh/internal/website"
@@ -79,11 +82,22 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			cmd.Args = append(cmd.Args, "@scope/pkg@1.2.3")
 		}
 		cmd.Dir = site
-		cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "ESM_SH_ORIGIN="+srv.URL, "HOME="+dir, "XDG_CONFIG_HOME="+dir, "AppData="+dir)
+		cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "ESM_SH_ORIGIN="+srv.URL, "HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+dir, "AppData="+dir)
 		cmd.Stdin = bytes.NewBufferString("test-session\n")
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: %s %v", command, output, err)
+		}
+		if command == "login" {
+			filename := filepath.Join(dir, ".esm.sh", "authInfo")
+			data, err := os.ReadFile(filename)
+			var tokens map[string]string
+			if err != nil || json.Unmarshal(data, &tokens) != nil || tokens[srv.URL] != "test-session" {
+				t.Fatal("login did not save the token in ~/.esm.sh/authInfo", err)
+			}
+			if info, err := os.Stat(filename); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+				t.Fatal("expected owner-only permissions on authInfo", err)
+			}
 		}
 		if command == "purge" && !bytes.Contains(output, []byte("Purged @scope/pkg@1.2.3")) {
 			t.Fatal(string(output))
@@ -94,5 +108,49 @@ func TestLoginDeployAndPurge(t *testing.T) {
 	}
 	if reservations != 1 || version != 2 {
 		t.Fatal(reservations, version)
+	}
+}
+
+func TestAuthInfoOrigins(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("AppData", filepath.Join(home, "config"))
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const origin = "https://esm.sh"
+	legacy := filepath.Join(dir, "esm.sh", "sessions", fmt.Sprintf("%x", sha256.Sum256([]byte(origin))))
+	if err := os.MkdirAll(filepath.Dir(legacy), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacy, []byte("old-token"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := authToken("https://unknown.example", ""); err == nil {
+		t.Fatal("expected a separate login for a new origin")
+	}
+	if token, err := authToken(origin, ""); err != nil || token != "old-token" {
+		t.Fatal("could not migrate the old token", err)
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Fatal("expected the old session file to be removed", err)
+	}
+	origins := map[string]string{origin: "new-token", "https://cdn.example": "other-token"}
+	var group sync.WaitGroup
+	for origin, token := range origins {
+		group.Go(func() {
+			if _, err := authToken(origin, token); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	group.Wait()
+	for origin, want := range origins {
+		if token, err := authToken(origin, ""); err != nil || token != want {
+			t.Fatal("wrong token for", origin, err)
+		}
 	}
 }
