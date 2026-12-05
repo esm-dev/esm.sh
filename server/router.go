@@ -25,6 +25,7 @@ import (
 	"github.com/esm-dev/esm.sh/internal/importmap"
 	"github.com/esm-dev/esm.sh/internal/npm"
 	"github.com/esm-dev/esm.sh/internal/storage"
+	"github.com/esm-dev/esm.sh/internal/website"
 	esbuild "github.com/ije/esbuild-internal/api"
 	"github.com/ije/esbuild-internal/ast"
 	"github.com/ije/esbuild-internal/cache"
@@ -56,10 +57,10 @@ const (
 
 const (
 	ccMustRevalidate = "public, max-age=0, must-revalidate"
-	ccTenMinutes     = "public, max-age=600, stale-if-error=86400"
+	ccTenMinutes     = website.CacheTenMinutes
 	ccOneDay         = "public, max-age=86400, stale-if-error=86400"
 	ccNpmQuery       = "public, max-age=%d, stale-while-revalidate=86400, stale-if-error=86400"
-	ccImmutable      = "public, max-age=31536000, immutable"
+	ccImmutable      = website.CacheImmutable
 	ctHTML           = "text/html; charset=utf-8"
 	ctCSS            = "text/css; charset=utf-8"
 	ctJSON           = "application/json; charset=utf-8"

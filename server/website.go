@@ -2,13 +2,13 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"path"
 	"strconv"
 	"strings"
 
@@ -211,56 +211,7 @@ func (s *websiteServer) serve(w http.ResponseWriter, r *http.Request, id string)
 			return
 		}
 	}
-	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
-	if name == "" {
-		name = "index.html"
-	}
-	data, ok := files[name]
-	if !ok && path.Ext(name) == "" {
-		name += ".html"
-		data, ok = files[name]
-	}
-	status := 200
-	if !ok {
-		status = 404
-		name = "404.html"
-		data = files[name]
-		if data == nil {
-			writeStatus(w, 404, "not found")
-			return
-		}
-		if string(bytes.TrimSpace(data)) == "@index.html" {
-			name = "index.html"
-			data = files[name]
-			status = 200
-		}
-	}
-	ext := path.Ext(name)
-	ct := getContentType(name)
-	switch {
-	case ext == ".html" || ext == ".htm":
-		data = websiteHTML(data, version, !ok)
-	case website.IsModule(ext) || ext == ".css":
-		if website.IsModule(ext) {
-			ct = ctJavaScript
-		}
-		data, err = s.builtFile(r.Context(), prefix+strconv.Itoa(version), name, files, version)
-		if err != nil {
-			writeStatus(w, 500, err.Error())
-			return
-		}
-	}
-	if requested > 0 && status == 200 {
-		w.Header().Set("Cache-Control", ccImmutable)
-	}
-	if ct == "" {
-		ct = "application/octet-stream"
-	}
-	w.Header().Set("Content-Type", ct)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	w.WriteHeader(status)
-	if r.Method != "HEAD" {
-		w.Write(data)
-	}
+	website.ServeFiles(w, r, files, version, requested > 0, "", func(ctx context.Context, name string) ([]byte, error) {
+		return s.builtFile(ctx, prefix+strconv.Itoa(version), name, files, version)
+	})
 }

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
 	"slices"
 	"strings"
@@ -41,7 +40,7 @@ func ReadArchive(src io.Reader) (map[string][]byte, error) {
 		if h.Typeflag == tar.TypeDir {
 			continue
 		}
-		if h.Typeflag != tar.TypeReg || !fs.ValidPath(name) || strings.ContainsAny(name, "\\:\x00") || strings.Contains("/"+name, "/.") || !Supported(name) {
+		if h.Typeflag != tar.TypeReg || !validName(name) || !Supported(name) {
 			return nil, fmt.Errorf("invalid website file %q", name)
 		}
 		if _, ok := files[name]; ok {

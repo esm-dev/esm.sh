@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/esm-dev/esm.sh/internal/website"
 )
 
 func writePackageError(w http.ResponseWriter, err error) {
@@ -19,17 +21,7 @@ func writePackageError(w http.ResponseWriter, err error) {
 
 // writeStatus replies to the request with the given status code and a plain-text message.
 func writeStatus(w http.ResponseWriter, code int, message string) {
-	h := w.Header()
-	if h.Get("Content-Type") == "" {
-		h.Set("Content-Type", "text/plain; charset=utf-8")
-	}
-	if code >= 500 {
-		// never cache server errors with the headers set before the failure
-		h.Del("Cache-Control")
-	}
-	h.Set("Content-Length", strconv.Itoa(len(message)))
-	w.WriteHeader(code)
-	w.Write([]byte(message))
+	website.WriteStatus(w, code, message)
 }
 
 // setRawFileContentType sets the content type of an untrusted package file.

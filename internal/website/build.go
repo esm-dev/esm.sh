@@ -1,0 +1,125 @@
+package website
+
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/esm-dev/esm.sh/internal/importmap"
+	"github.com/esm-dev/esm.sh/internal/npm"
+	"github.com/esm-dev/esm.sh/internal/website/oxide"
+	esbuild "github.com/ije/esbuild-internal/api"
+	"golang.org/x/net/html"
+)
+
+const TailwindVersion = "4.1.17"
+
+//go:embed loaders/tailwind.js
+var TailwindLoader string
+
+//go:embed loaders/svelte.js
+var SvelteLoader string
+
+//go:embed loaders/vue.js
+var VueLoader string
+
+var tailwindImport = regexp.MustCompile(`(?i)@import\s+(?:url\(\s*)?["']tailwindcss(?:/[^"']+)?["']`)
+
+type Loader func(ctx context.Context, compiler, version, filename, code string) (string, string, error)
+
+func NeedsBuild(name string, source []byte) bool {
+	ext := path.Ext(name)
+	return (IsModule(ext) && ext != ".js" && ext != ".mjs") || (ext == ".css" && tailwindImport.Match(source))
+}
+
+func Build(ctx context.Context, name string, files map[string][]byte, version int, minify bool, load Loader) ([]byte, error) {
+	ext := path.Ext(name)
+	var err error
+	var code string
+	if ext == ".css" {
+		code, err = buildCSS(ctx, name, files, load)
+	} else {
+		var im *importmap.ImportMap
+		z := html.NewTokenizer(bytes.NewReader(files["index.html"]))
+		for kind := z.Next(); kind != html.ErrorToken; kind = z.Next() {
+			if kind != html.StartTagToken {
+				continue
+			}
+			tag := z.Token()
+			if tag.Data != "script" {
+				continue
+			}
+			for _, attr := range tag.Attr {
+				if attr.Key == "type" && strings.EqualFold(attr.Val, "importmap") && z.Next() == html.TextToken {
+					im, err = importmap.Parse(nil, z.Text())
+					if err != nil {
+						return nil, fmt.Errorf("invalid import map: %w", err)
+					}
+					break
+				}
+			}
+			if im != nil {
+				break
+			}
+		}
+		lang := ext[1:]
+		code = string(files[name])
+		if lang == "svelte" || lang == "vue" {
+			compilerVersion := "3.5.13"
+			if lang == "svelte" {
+				compilerVersion = "5.25.0"
+			}
+			if im != nil {
+				if spec, ok := im.Imports.Get(lang); ok {
+					if dep, err := importmap.ParseEsmPath(spec); err == nil && dep.Name == lang && npm.IsExactVersion(dep.Version) {
+						compilerVersion = dep.Version
+					}
+				}
+			}
+			lang, code, err = load(ctx, lang, compilerVersion, name, code)
+			if err != nil {
+				return nil, err
+			}
+		}
+		result, e := Transform(TransformOptions{Filename: name, Lang: lang, Code: code, Minify: minify}, im, version, esbuild.ESNext)
+		err = e
+		if err == nil {
+			code = result.Code
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return []byte(code), nil
+}
+
+func buildCSS(ctx context.Context, filename string, files map[string][]byte, load Loader) (string, error) {
+	candidates := map[string]struct{}{}
+	styles := map[string]string{}
+	for name, data := range files {
+		ext := path.Ext(name)
+		switch {
+		case ext == ".css":
+			styles["/"+name] = string(data)
+		case ext == ".html" || ext == ".htm" || IsModule(ext) || ext == ".json" || ext == ".md" || ext == ".mdx" || ext == ".markdown" || ext == ".txt":
+			oxide.ScanCandidates(data, ext, candidates)
+		}
+	}
+	classes := make([]string, 0, len(candidates))
+	for class := range candidates {
+		classes = append(classes, class)
+	}
+	slices.Sort(classes)
+	payload, err := json.Marshal(map[string]any{"styles": styles, "candidates": classes})
+	if err != nil {
+		return "", err
+	}
+	_, css, err := load(ctx, "tailwindcss", TailwindVersion, "/"+filename, string(payload))
+	return css, err
+}

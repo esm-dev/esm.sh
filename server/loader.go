@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/esm-dev/esm.sh/internal/deno"
 	esbuild "github.com/ije/esbuild-internal/api"
 )
 
@@ -22,9 +23,9 @@ type LoaderOutput struct {
 }
 
 func runLoaderContext(ctx context.Context, loaderJsPath string, filename string, code string) (out *LoaderOutput, err error) {
-	denoPath := resolveDenoPath(config.WorkDir)
+	denoPath := deno.Path(config.WorkDir)
 	err = doOnce("check-deno:"+denoPath, func() (err error) {
-		return checkDenoPath(denoPath)
+		return deno.Ensure(denoPath)
 	})
 	if err != nil {
 		return

@@ -4,12 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"net/http"
 	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/esm-dev/esm.sh/internal/website"
 )
@@ -37,51 +33,12 @@ func deployCommand() error {
 		return err
 	}
 	defer root.Close()
-	files := map[string][]byte{}
-	var size int64
-	err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if name != "." && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules") {
-			if d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if !d.Type().IsRegular() || !website.Supported(name) {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		if len(files) == website.MaxFiles || info.Size() > website.MaxSize-size {
-			return errors.New("website exceeds 100 files or 50 MiB")
-		}
-		f, err := root.Open(filepath.FromSlash(name))
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		data, err := io.ReadAll(io.LimitReader(f, website.MaxSize-size+1))
-		if err != nil {
-			return err
-		}
-		size += int64(len(data))
-		if size > website.MaxSize {
-			return errors.New("website exceeds 50 MiB")
-		}
-		files[name] = data
-		return nil
-	})
+	var directory website.Directory
+	files, size, err := directory.Read(root)
 	if err != nil {
 		return err
 	}
-	index, ok := files["index.html"]
-	if !ok {
-		return errors.New("index.html is required")
-	}
+	index := files["index.html"]
 	id, insert, err := website.AppID(index)
 	if err != nil {
 		return err

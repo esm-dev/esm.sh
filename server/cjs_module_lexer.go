@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/esm-dev/esm.sh/internal/deno"
 	"github.com/ije/gox/set"
 	"github.com/ije/gox/term"
 	"github.com/ije/gox/utils"
@@ -54,7 +55,7 @@ func cjsModuleLexer(b *BuildContext, cjsEntry string) (ret cjsModuleLexerResult,
 	useDeno := cjsModuleLexerIgnoredPackages.Has(b.esmPath.PkgName)
 	version := cjsModuleLexerVersion
 	if useDeno {
-		version = "deno-" + denoVersion
+		version = "deno-" + deno.Version
 	}
 	h := sha1.New()
 	// warning: bump the suffix when the cached export filtering changes
@@ -86,9 +87,9 @@ func cjsModuleLexer(b *BuildContext, cjsEntry string) (ret cjsModuleLexerResult,
 	}()
 
 	if useDeno {
-		denoPath := resolveDenoPath(config.WorkDir)
+		denoPath := deno.Path(config.WorkDir)
 		err = doOnce("check-deno", func() (err error) {
-			return checkDenoPath(denoPath)
+			return deno.Ensure(denoPath)
 		})
 		if err != nil {
 			return

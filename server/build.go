@@ -23,6 +23,7 @@ import (
 	"github.com/esm-dev/esm.sh/internal/npm"
 	"github.com/esm-dev/esm.sh/internal/npm_replacements"
 	"github.com/esm-dev/esm.sh/internal/storage"
+	"github.com/esm-dev/esm.sh/internal/website"
 	esbuild "github.com/ije/esbuild-internal/api"
 	"github.com/ije/gox/log"
 	"github.com/ije/gox/set"
@@ -1514,7 +1515,7 @@ REBUILD:
 
 	for _, file := range res.OutputFiles {
 		if strings.HasSuffix(file.Path, ".js") {
-			if err = validateSolidJSX(file.Contents, solidJSXRuntimes); err != nil {
+			if err = website.ValidateSolidJSX(file.Contents, solidJSXRuntimes); err != nil {
 				return
 			}
 			header := bytes.NewBufferString("/* esm.sh - ")
