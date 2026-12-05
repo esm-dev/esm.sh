@@ -477,6 +477,78 @@ func TestBuildModuleNativeEntry(t *testing.T) {
 	}
 }
 
+func TestBuildModuleBundleFileBoundary(t *testing.T) {
+	oldConfig := config
+	config = &Config{SourceMap: true}
+	t.Cleanup(func() { config = oldConfig })
+
+	for _, owner := range []string{"example", "dep"} {
+		t.Run(owner, func(t *testing.T) {
+			root := t.TempDir()
+			wd := filepath.Join(root, "build")
+			modules := filepath.Join(wd, "node_modules")
+			platform := filepath.Join(root, "node_modules", "browser-platform")
+			files := map[string]string{
+				filepath.Join(modules, owner, "index.js"):     `export { default } from "./platform.js";`,
+				filepath.Join(modules, owner, "package.json"): `{"browser":{"./platform.js":"browser-platform"}}`,
+				filepath.Join(modules, owner, "platform.js"):  `export default "original";`,
+				filepath.Join(platform, "index.js"):           `export default "browser fixture";`,
+			}
+			if owner == "dep" {
+				files[filepath.Join(modules, "example", "index.js")] = `export { default } from "dep";`
+			}
+			for name, contents := range files {
+				if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(name, []byte(contents), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fs, err := storage.NewFSStorage(filepath.Join(root, "storage"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			logger, err := log.New("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := &BuildContext{
+				wd: wd, target: "es2022", bundleMode: BundleDeps, storage: fs, logger: logger,
+				esmPath: EsmPath{PkgName: "example", PkgVersion: "1.0.0"},
+				pkgJson: &npm.PackageJSON{Name: "example", Version: "1.0.0", Type: "module", Main: "./index.js", Types: "./index.d.ts"},
+			}
+			if _, _, err := ctx.buildModule(false); err == nil || !strings.Contains(err.Error(), "outside the build directory") {
+				t.Fatalf("expected the parent node_modules to be rejected, got %v", err)
+			}
+			for _, suffix := range []string{"", ".map"} {
+				if _, err := fs.Stat(ctx.getSavePath() + suffix); !errors.Is(err, storage.ErrNotFound) {
+					t.Fatalf("expected no cached output %q, got %v", suffix, err)
+				}
+			}
+
+			if err := os.Symlink(platform, filepath.Join(modules, "browser-platform")); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := ctx.buildModule(false); err != nil {
+				t.Fatal(err)
+			}
+			f, _, err := fs.Get(ctx.getSavePath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			output, err := io.ReadAll(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(output), "browser fixture") {
+				t.Fatal("bundle is missing the linked browser module")
+			}
+		})
+	}
+}
+
 func TestBuildModuleJSONPathTraversal(t *testing.T) {
 	root := t.TempDir()
 	wd := filepath.Join(root, "wd")

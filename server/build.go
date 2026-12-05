@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -474,9 +475,15 @@ func (ctx *BuildContext) buildModule(analyzeMode bool) (meta *BuildMeta, include
 	nativeResolve := new(bool)
 	probeResolve := new(bool)
 	var exportStarExternal sync.Map
+	realWD, err := filepath.EvalSymlinks(ctx.wd)
+	if err != nil {
+		return
+	}
 	esmifyPlugin := esbuild.Plugin{
 		Name: "esmify",
 		Setup: func(build esbuild.PluginBuild) {
+			wdPrefix := ctx.wd + string(os.PathSeparator)
+			realWDPrefix := realWD + string(os.PathSeparator)
 			hasExternalExportStar := func(filename string) (external bool) {
 				if v, ok := exportStarExternal.Load(filename); ok {
 					return v.(bool)
@@ -770,7 +777,7 @@ func (ctx *BuildContext) buildModule(analyzeMode bool) (meta *BuildMeta, include
 					}
 
 					// check if the filename is within the working directory
-					if !strings.HasPrefix(filename, ctx.wd+string(os.PathSeparator)) {
+					if !strings.HasPrefix(filename, wdPrefix) {
 						return esbuild.OnResolveResult{}, fmt.Errorf("could not resolve module %s", specifier)
 					}
 
@@ -938,7 +945,7 @@ func (ctx *BuildContext) buildModule(analyzeMode bool) (meta *BuildMeta, include
 
 						resolvedFilename := path.Join(ctx.wd, "node_modules", ctx.esmPath.PkgName, modulePath)
 						// check if the filename is within the working directory
-						if !strings.HasPrefix(resolvedFilename, ctx.wd+string(os.PathSeparator)) {
+						if !strings.HasPrefix(resolvedFilename, wdPrefix) {
 							return esbuild.OnResolveResult{}, fmt.Errorf("could not resolve module %s", specifier)
 						}
 
@@ -1130,6 +1137,14 @@ func (ctx *BuildContext) buildModule(analyzeMode bool) (meta *BuildMeta, include
 					}, nil
 				},
 			)
+
+			// [warning] esbuild can remap a path after OnResolve. Check it before any file loader runs.
+			build.OnLoad(esbuild.OnLoadOptions{Filter: ".*", Namespace: "file"}, func(args esbuild.OnLoadArgs) (esbuild.OnLoadResult, error) {
+				if !strings.HasPrefix(args.Path, wdPrefix) && !strings.HasPrefix(args.Path, realWDPrefix) {
+					return esbuild.OnLoadResult{}, errors.New("cannot load a file outside the build directory")
+				}
+				return esbuild.OnLoadResult{}, nil
+			})
 
 			build.OnLoad(
 				esbuild.OnLoadOptions{Filter: `/node_modules/benchmark/benchmark\.js$`, Namespace: "file"},
