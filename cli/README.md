@@ -45,7 +45,14 @@ esm.sh config unset cdnOrigin https://cdn.example.com
 
 For imports, an explicit `config.cdn` in the project's import map takes precedence. For login, deploy, and purge, `ESM_SH_ORIGIN` overrides the saved setting. These commands require HTTPS or a local HTTP origin such as `http://localhost:8080`.
 
-### Deploy a website
+### Create and deploy a website
+
+Run `esm.sh init` to create `myapp/index.html`, or pass a name such as `esm.sh init blog`. The new page includes an import map for packages you add with `esm.sh add`.
+
+```sh
+esm.sh init
+cd myapp
+```
 
 Run these commands in the directory that contains your `index.html`.
 
@@ -80,6 +87,7 @@ $ esm.sh --help
 Usage: esm.sh [command] [options]
 
 Commands:
+  init [app-name]       Create a no-build website (default: myapp)
   add [...imports]      Add imports to the "importmap" script in index.html
   config [subcommand]   List, set, or unset CLI settings
   login                 Sign in with GitHub
