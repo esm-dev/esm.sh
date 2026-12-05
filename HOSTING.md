@@ -71,6 +71,8 @@ Add the [cache bypass rule](#5-bypass-cache-for-purge-endpoints) below to keep c
 
 Point wildcard DNS for `*.<websiteHost>` at the server and terminate TLS for that wildcard at your proxy. Use a separate domain for user websites and forward the original Host header. Configure GitHub OAuth as above. Deployments purge the website hostname in the configured Cloudflare zone.
 
+The server keeps website owners, account quotas, and the latest deployment versions in `<workDir>/websites.db`. It backs up this database to the storage key `websites.db` one second after the last creation or deployment. On startup it uses the local database if present, or restores the backup. Website requests look up the app locally and fetch its versioned archive on a cache miss.
+
 For local development, set `ESM_SH_ORIGIN=http://localhost:8080` in the CLI environment. The default `websiteHost` is `local`. Set `websiteHost` to `localhost` to use browser loopback subdomains, or map the generated `<appid>.local` to `127.0.0.1` in local DNS or your hosts file. You can also use `curl --resolve <appid>.local:8080:127.0.0.1 http://<appid>.local:8080/`.
 
 ### Deploy API
