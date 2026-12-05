@@ -29,7 +29,7 @@ func Run() {
 		return
 	}
 	var err error
-	switch command := os.Args[1]; command {
+	switch os.Args[1] {
 	case "init":
 		err = initCommand(os.Args[2:], os.Stdout)
 	case "add":
@@ -38,8 +38,12 @@ func Run() {
 		Tidy()
 	case "config":
 		err = configCommand(os.Args[2:], os.Stdout)
-	case "login", "deploy", "purge":
-		err = remoteCommand(command)
+	case "login":
+		err = loginCommand()
+	case "deploy":
+		err = deployCommand()
+	case "purge":
+		err = purgeCommand()
 	case "version":
 		fmt.Println("esm.sh CLI " + VERSION)
 	default:

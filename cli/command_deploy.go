@@ -1,10 +1,7 @@
 package cli
 
 import (
-	"bufio"
 	"bytes"
-	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,82 +12,21 @@ import (
 	"strings"
 
 	"github.com/esm-dev/esm.sh/internal/website"
-	"golang.org/x/term"
 )
 
-func remoteCommand(command string) error {
+func deployCommand() error {
+	const usage = "Usage: esm.sh deploy [directory]"
 	args, help := parseCommandFlags()
-	usage := "Usage: esm.sh " + command
-	switch command {
-	case "deploy":
-		usage += " [directory]"
-	case "purge":
-		usage += " <package|url>"
-	}
 	if help {
 		fmt.Println(usage)
 		return nil
 	}
-	if len(args) > 1 || command == "login" && len(args) != 0 || command == "purge" && (len(args) == 0 || strings.TrimSpace(args[0]) == "") {
+	if len(args) > 1 {
 		return errors.New(usage)
-	}
-	if command == "login" {
-		origin, err := apiOrigin()
-		if err != nil {
-			return err
-		}
-		fmt.Printf("Open %s/login and sign in with GitHub.\nPaste the session token: ", origin)
-		var token []byte
-		if term.IsTerminal(int(os.Stdin.Fd())) {
-			token, err = term.ReadPassword(int(os.Stdin.Fd()))
-		} else {
-			token, err = bufio.NewReader(io.LimitReader(os.Stdin, 4096)).ReadBytes('\n')
-			if err == io.EOF {
-				err = nil
-			}
-		}
-		fmt.Println()
-		if err != nil {
-			return err
-		}
-		api := apiClient{origin: origin, token: string(bytes.TrimSpace(token))}
-		res, err := api.request(http.MethodGet, "login", nil, "")
-		if err != nil {
-			return err
-		}
-		defer res.Body.Close()
-		var user struct{ Login string }
-		if res.StatusCode != 200 || json.NewDecoder(res.Body).Decode(&user) != nil || user.Login == "" {
-			return errors.New("invalid or expired login")
-		}
-		if _, err := authToken(origin, api.token); err != nil {
-			return err
-		}
-		fmt.Println("Signed in as " + user.Login)
-		return nil
 	}
 	api, err := authenticatedAPI()
 	if err != nil {
 		return err
-	}
-	if command == "purge" {
-		body, err := json.Marshal(map[string]string{"url": args[0]})
-		if err != nil {
-			return err
-		}
-		var out struct {
-			Package, Version string
-			ResolutionOnly   bool
-		}
-		if err := api.post("purge", bytes.NewReader(body), "application/json", http.StatusOK, &out); err != nil {
-			return err
-		}
-		if out.ResolutionOnly {
-			fmt.Printf("Refreshed version resolution for %s@%s\n", out.Package, out.Version)
-		} else {
-			fmt.Printf("Purged %s@%s\n", out.Package, out.Version)
-		}
-		return nil
 	}
 	rootDir := "."
 	if len(args) > 0 {
@@ -200,21 +136,4 @@ func remoteCommand(command string) error {
 	}
 	fmt.Printf("Deployed version %d to %s\n", out.Version, out.URL)
 	return nil
-}
-
-func replaceFile(root *os.Root, name string, data []byte, mode fs.FileMode) error {
-	tmp := ".esm-" + rand.Text()
-	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
-	if err != nil {
-		return err
-	}
-	defer root.Remove(tmp)
-	_, err = f.Write(data)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return root.Rename(tmp, name)
 }

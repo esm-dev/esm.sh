@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"crypto/rand"
 	"flag"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -79,4 +81,21 @@ func lookupClosestFile(name string) (filename string, exists bool, err error) {
 		dir = parent
 	}
 	return filepath.Join(cwd, name), false, nil
+}
+
+func replaceFile(root *os.Root, name string, data []byte, mode fs.FileMode) error {
+	tmp := ".esm-" + rand.Text()
+	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if err != nil {
+		return err
+	}
+	defer root.Remove(tmp)
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return root.Rename(tmp, name)
 }
