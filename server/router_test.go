@@ -389,6 +389,44 @@ func TestRouterCacheRegressions(t *testing.T) {
 		return &http.Response{StatusCode: 500, Body: http.NoBody}, nil
 	})
 
+	t.Run("JSON representation ETags", func(t *testing.T) {
+		const pkg = "json-etag-test"
+		const body = `{"value":42}`
+		dir := filepath.Join(config.WorkDir, "npm", pkg+"@1.0.0", "node_modules", pkg)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "value.json"), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+
+		var previousETag string
+		for _, test := range []struct{ query, contentType, body string }{
+			{"", ctJSON, body},
+			{"?module", ctJavaScript, "export default " + body},
+			{"", ctJSON, body},
+		} {
+			req := httptest.NewRequest("GET", "/"+pkg+"@1.0.0/value.json"+test.query, nil)
+			req.Header.Set("If-None-Match", previousETag)
+			res := httptest.NewRecorder()
+			handler.ServeHTTP(res, req)
+			etag := res.Header().Get("ETag")
+			if res.Code != 200 || res.Header().Get("Content-Type") != test.contentType || res.Body.String() != test.body {
+				t.Fatalf("%s: HTTP %d, headers %v, body %q", req.URL, res.Code, res.Header(), res.Body)
+			}
+			if etag == "" || etag == previousETag {
+				t.Fatalf("%s: ETag %q, previous ETag %q", req.URL, etag, previousETag)
+			}
+			req.Header.Set("If-None-Match", etag)
+			res = httptest.NewRecorder()
+			handler.ServeHTTP(res, req)
+			if res.Code != 304 || res.Header().Get("ETag") != etag || res.Header().Get("Cache-Control") != ccImmutable || res.Body.Len() != 0 {
+				t.Fatalf("%s: HTTP %d, headers %v, body %q", req.URL, res.Code, res.Header(), res.Body)
+			}
+			previousETag = etag
+		}
+	})
+
 	t.Run("declaration path redirects", func(t *testing.T) {
 		for _, test := range []struct{ request, canonical string }{
 			{"/@babylonjs/core@8.2.0//Meshes/subMesh.d.ts", "/@babylonjs/core@8.2.0/Meshes/subMesh.d.ts"},

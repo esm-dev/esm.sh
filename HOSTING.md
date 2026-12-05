@@ -168,7 +168,10 @@ Floating module entries, metadata, and temporary redirects use `npmQueryCacheTTL
 (ends_with(http.request.uri.path, ".d.cts"))
 ```
 
-Ensure "Ignore query string" option is enabled in the "cache key" settings.
+Keep the full query string in the cache key. Set **"Ignore query string"** to **Off**.
+The `?module` and `?raw` options can change the content, the content type, or the status code.
+
+If you used the old rule, purge the affected URLs without query strings from Cloudflare after you change the rule.
 
 #### 2. Cache `?target=*`
 
