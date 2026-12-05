@@ -4,8 +4,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/esm-dev/esm.sh/internal/deno"
 )
 
 func TestLocalWebsite(t *testing.T) {
@@ -47,4 +50,33 @@ func TestLocalWebsite(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("GET", "/app.ts?version=1", 200, "123")
+}
+
+func TestCompilerUsesPinnedDeno(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell fixtures")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", home)
+	t.Setenv("PATH", home)
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary := deno.Path(filepath.Join(cache, "esm.sh"))
+	if err := os.MkdirAll(filepath.Dir(binary), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "deno"), []byte("#!/bin/sh\necho 1.0.0\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nif [ \"$1\" = eval ]; then echo " + deno.Version + "; else printf '1\\npinned'; fi\n"
+	if err := os.WriteFile(binary, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	lang, code, err := loadCompiler(t.Context(), "svelte", "5", "app.svelte", "")
+	if err != nil || lang != "js" || code != "pinned" {
+		t.Fatalf("got lang=%q code=%q err=%v", lang, code, err)
+	}
 }

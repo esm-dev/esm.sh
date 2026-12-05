@@ -998,7 +998,6 @@ func TestBuildModuleCJSNamedExports(t *testing.T) {
 	t.Cleanup(func() {
 		config = oldConfig
 		onceMap.Delete("install-cjs-module-lexer")
-		onceMap.Delete("check-deno")
 	})
 	binDir := filepath.Join(config.WorkDir, "bin")
 	if err := os.MkdirAll(binDir, 0755); err != nil {

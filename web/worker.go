@@ -15,22 +15,16 @@ import (
 
 	"github.com/esm-dev/esm.sh/internal/deno"
 	"github.com/esm-dev/esm.sh/internal/website"
-	"golang.org/x/sync/singleflight"
 )
 
-var installDeno singleflight.Group
-
 func loadCompiler(ctx context.Context, compiler, version, filename, code string) (string, string, error) {
-	binary, err := exec.LookPath("deno")
+	dir, err := os.UserCacheDir()
 	if err != nil {
-		dir, err := os.UserCacheDir()
-		if err != nil {
-			return "", "", err
-		}
-		binary = deno.Path(filepath.Join(dir, "esm.sh"))
-		if _, err, _ := installDeno.Do(binary, func() (any, error) { return nil, deno.Ensure(binary) }); err != nil {
-			return "", "", err
-		}
+		return "", "", err
+	}
+	binary := deno.Path(filepath.Join(dir, "esm.sh"))
+	if err := deno.Ensure(binary); err != nil {
+		return "", "", err
 	}
 	var script string
 	imports := map[string]string{}
@@ -57,7 +51,7 @@ func loadCompiler(ctx context.Context, compiler, version, filename, code string)
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	module := "data:text/javascript;base64," + base64.StdEncoding.EncodeToString([]byte(script))
-	cmd := exec.CommandContext(ctx, binary, "run", "--no-config", "--no-lock", "--no-prompt", "--quiet", "--node-modules-dir=none", "--unstable-raw-imports",
+	cmd := exec.CommandContext(ctx, binary, "run", "--no-config", "--no-lock", "--no-prompt", "--quiet", "--node-modules-dir=none",
 		"--import-map=data:application/json;base64,"+base64.StdEncoding.EncodeToString(im), module, filename)
 	cmd.Stdin = strings.NewReader(code)
 	cmd.Env = append(os.Environ(), "DENO_NO_UPDATE_CHECK=1", "DENO_NO_PACKAGE_JSON=1")

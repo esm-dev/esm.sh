@@ -88,10 +88,7 @@ func cjsModuleLexer(b *BuildContext, cjsEntry string) (ret cjsModuleLexerResult,
 
 	if useDeno {
 		denoPath := deno.Path(config.WorkDir)
-		err = doOnce("check-deno", func() (err error) {
-			return deno.Ensure(denoPath)
-		})
-		if err != nil {
+		if err = deno.Ensure(denoPath); err != nil {
 			return
 		}
 		// The specifier is built from package metadata, so encode it as a JS
