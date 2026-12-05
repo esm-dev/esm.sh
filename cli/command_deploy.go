@@ -9,13 +9,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/esm-dev/esm.sh/internal/website"
 	"golang.org/x/term"
@@ -37,25 +34,11 @@ func remoteCommand(command string) error {
 	if len(args) > 1 || command == "login" && len(args) != 0 || command == "purge" && (len(args) == 0 || strings.TrimSpace(args[0]) == "") {
 		return errors.New(usage)
 	}
-	var origin string
-	if override := os.Getenv("ESM_SH_ORIGIN"); override != "" {
-		origin = normalizeOrigin(override)
-		if origin == "" {
-			return errors.New("ESM_SH_ORIGIN must be a valid URL origin")
-		}
-	} else {
-		var err error
-		origin, err = configuredCDNOrigin()
+	if command == "login" {
+		origin, err := apiOrigin()
 		if err != nil {
 			return err
 		}
-	}
-	u, err := url.Parse(origin)
-	if err != nil || u.Scheme == "http" && !strings.EqualFold(u.Hostname(), "localhost") && !net.ParseIP(u.Hostname()).IsLoopback() {
-		return errors.New("GitHub login tokens require HTTPS or a loopback HTTP origin")
-	}
-	client := &http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	if command == "login" {
 		fmt.Printf("Open %s/login and sign in with GitHub.\nPaste the session token: ", origin)
 		var token []byte
 		if term.IsTerminal(int(os.Stdin.Fd())) {
@@ -70,10 +53,8 @@ func remoteCommand(command string) error {
 		if err != nil {
 			return err
 		}
-		token = bytes.TrimSpace(token)
-		req, _ := http.NewRequest("GET", origin+"/login", nil)
-		req.Header.Set("Authorization", "Bearer "+string(token))
-		res, err := client.Do(req)
+		api := apiClient{origin: origin, token: string(bytes.TrimSpace(token))}
+		res, err := api.request(http.MethodGet, "login", nil, "")
 		if err != nil {
 			return err
 		}
@@ -82,36 +63,15 @@ func remoteCommand(command string) error {
 		if res.StatusCode != 200 || json.NewDecoder(res.Body).Decode(&user) != nil || user.Login == "" {
 			return errors.New("invalid or expired login")
 		}
-		if _, err := authToken(origin, string(token)); err != nil {
+		if _, err := authToken(origin, api.token); err != nil {
 			return err
 		}
 		fmt.Println("Signed in as " + user.Login)
 		return nil
 	}
-	token, err := authToken(origin, "")
+	api, err := authenticatedAPI()
 	if err != nil {
 		return err
-	}
-	post := func(body io.Reader, contentType string, wantStatus int, result any) error {
-		req, err := http.NewRequest(http.MethodPost, origin+"/"+command, body)
-		if err != nil {
-			return err
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		if contentType != "" {
-			req.Header.Set("Content-Type", contentType)
-		}
-		res, err := client.Do(req)
-		if err != nil {
-			return err
-		}
-		defer res.Body.Close()
-		if res.StatusCode != wantStatus {
-			var failure struct{ Message string }
-			json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&failure)
-			return fmt.Errorf("%s: %s %s", command, res.Status, failure.Message)
-		}
-		return json.NewDecoder(res.Body).Decode(result)
 	}
 	if command == "purge" {
 		body, err := json.Marshal(map[string]string{"url": args[0]})
@@ -122,7 +82,7 @@ func remoteCommand(command string) error {
 			Package, Version string
 			ResolutionOnly   bool
 		}
-		if err := post(bytes.NewReader(body), "application/json", http.StatusOK, &out); err != nil {
+		if err := api.post("purge", bytes.NewReader(body), "application/json", http.StatusOK, &out); err != nil {
 			return err
 		}
 		if out.ResolutionOnly {
@@ -197,7 +157,7 @@ func remoteCommand(command string) error {
 		Warning string
 	}
 	if id == "" {
-		if err := post(nil, "", http.StatusCreated, &out); err != nil {
+		if err := api.post("deploy", nil, "", http.StatusCreated, &out); err != nil {
 			return err
 		}
 		if !website.ValidID.MatchString(out.AppID) || len(out.AppID) > 63 {
@@ -232,7 +192,7 @@ func remoteCommand(command string) error {
 	if err != nil {
 		return err
 	}
-	if err := post(archive, "application/gzip", http.StatusCreated, &out); err != nil {
+	if err := api.post("deploy", archive, "application/gzip", http.StatusCreated, &out); err != nil {
 		return err
 	}
 	if out.Warning != "" {
