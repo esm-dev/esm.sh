@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -99,6 +100,21 @@ func (fs *fsStorage) Get(key string) (content io.ReadCloser, stat Stat, err erro
 }
 
 func (fs *fsStorage) Put(key string, content io.Reader) (err error) {
+	return fs.write(key, content, false)
+}
+
+func (fs *fsStorage) Create(ctx context.Context, key string, data []byte) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	err := fs.write(key, bytes.NewReader(data), true)
+	if os.IsExist(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (fs *fsStorage) write(key string, content io.Reader, exclusive bool) (err error) {
 	filename, err := cleanKey(key)
 	if err != nil {
 		return err
@@ -121,6 +137,9 @@ func (fs *fsStorage) Put(key string, content io.Reader) (err error) {
 	}
 	if err != nil {
 		return err
+	}
+	if exclusive {
+		return fs.root.Link(tmpfile, filename)
 	}
 	return fs.root.Rename(tmpfile, filename)
 }

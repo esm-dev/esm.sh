@@ -33,7 +33,8 @@ type TransformOptions struct {
 
 type ResolvedTransformOptions struct {
 	TransformOptions
-	importMap *importmap.ImportMap
+	importMap      *importmap.ImportMap
+	websiteVersion int
 }
 
 type TransformOutput struct {
@@ -142,6 +143,9 @@ func transform(options *ResolvedTransformOptions) (out *TransformOutput, err err
 							if resolved, ok := importMap.Resolve(path, nil); ok && isHttpSpecifier(resolved) {
 								path = resolved
 							}
+						}
+						if options.websiteVersion > 0 && (isRelPathSpecifier(path) || strings.HasPrefix(path, "/")) {
+							path = versionWebsiteURL(path, options.websiteVersion)
 						}
 						runtimePath := path
 						if isHttpSpecifier(path) {

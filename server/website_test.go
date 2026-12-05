@@ -1,0 +1,229 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/esm-dev/esm.sh/internal/website"
+)
+
+func TestWebsiteDeployment(t *testing.T) {
+	enableGithubOAuth(t)
+	config.WebsiteHost = "local"
+	store, _, logger := newPurgeTestEnv(t)
+	db, err := openWebsiteDB(t.TempDir(), store, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.close(); err != nil {
+			t.Error(err)
+		}
+	})
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, r.URL.RequestURI()) })
+	router := websiteRouter(store, db, logger, next)
+	token := func(id int64) string {
+		return signGithubSession(&githubSession{ID: id, Login: "user", ExpiresAt: time.Now().Add(time.Hour).Unix()})
+	}
+	call := func(method, url, session string, body io.Reader) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, url, body)
+		if session != "" {
+			req.Header.Set("Authorization", "Bearer "+session)
+		}
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		return res
+	}
+	if res := call("POST", "/deploy", "", nil); res.Code != 401 {
+		t.Fatal(res.Code)
+	}
+	for _, origin := range []string{"http://esm.sh", "http://local"} {
+		for _, path := range []string{"/react?version=1", "/status.json?version=bad", "/purge?version=1"} {
+			if res := call("GET", origin+path, "", nil); res.Code != 200 || res.Body.String() != path {
+				t.Fatal(origin+path, res.Code, res.Body)
+			}
+		}
+	}
+	reserve := call("POST", "/deploy", token(42), nil)
+	var site struct{ AppID string }
+	if err := json.Unmarshal(reserve.Body.Bytes(), &site); reserve.Code != 201 || err != nil || !website.ValidID.MatchString(site.AppID) {
+		t.Fatal(reserve.Body.String(), err)
+	}
+	var purges atomic.Int32
+	cf := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Hosts []string }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Hosts) != 1 || body.Hosts[0] != site.AppID+".local" {
+			t.Error("incorrect Cloudflare host purge", body, err)
+		}
+		purges.Add(1)
+		io.WriteString(w, `{"success":true}`)
+	}))
+	defer cf.Close()
+	previous := cloudflareAPIBaseURL
+	cloudflareAPIBaseURL = cf.URL
+	t.Cleanup(func() { cloudflareAPIBaseURL = previous })
+	config.CloudflareZoneID, config.CloudflareAPIToken = "zone", "token"
+	url := "http://" + site.AppID + ".local:8080"
+	files := map[string][]byte{
+		"index.html": []byte(`<!DOCTYPE html><head><meta name="appid" content="` + site.AppID + `"><script type="importmap">{"imports":{"entry":"./main.ts","react/jsx-runtime":"https://esm.sh/react@19/jsx-runtime"}}</script></head><script type="module" src="./main.ts?x=1#ok"></script><link href="/style.css" rel="stylesheet"><script src="https://esm.sh/external.js"></script>`),
+		"main.ts":    []byte(`import "./dep.js";console.log("one" as string)`), "dep.js": []byte("export {}"),
+		"about.html": []byte("original page"), "404.html": []byte("missing"), "style.css": []byte(".ok{}"), "pic.png": {1, 2, 3},
+	}
+	publish := func(id int64) *httptest.ResponseRecorder {
+		data, err := website.Archive(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return call("POST", "/deploy", token(id), data)
+	}
+	if res := publish(7); res.Code != 403 {
+		t.Fatal(res.Code, res.Body.String())
+	}
+	if res := publish(42); res.Code != 201 || !strings.Contains(res.Body.String(), `"version":1`) {
+		t.Fatal(res.Body.String())
+	}
+	type route struct {
+		path            string
+		status          int
+		contains, cache string
+	}
+	checkRoutes := func(cases []route) {
+		t.Helper()
+		for _, tc := range cases {
+			res := call("GET", url+tc.path, "", nil)
+			if res.Code != tc.status || !strings.Contains(res.Body.String(), tc.contains) || res.Header().Get("Cache-Control") != tc.cache {
+				t.Errorf("%s: %d %v %s", tc.path, res.Code, res.Header(), res.Body)
+			}
+		}
+	}
+	checkRoutes([]route{
+		{"/", 200, "version=1&amp;x=1#ok", ccTenMinutes}, {"/", 200, `src="https://esm.sh/external.js"`, ccTenMinutes},
+		{"/", 200, `"entry":"./main.ts?version=1"`, ccTenMinutes},
+		{"/main.ts?version=1", 200, "./dep.js?version=1", ccImmutable}, {"/style.css?version=1", 200, ".ok{}", ccImmutable},
+		{"/about", 200, "original page", ccTenMinutes}, {"/nope", 404, "missing", ccTenMinutes}, {"/pic.png", 200, string([]byte{1, 2, 3}), ccTenMinutes},
+		{"/main.ts?version=3", 404, "version not found", ccTenMinutes},
+	})
+	if res := call("HEAD", url+"/main.ts", "", nil); res.Code != 200 || res.Body.Len() != 0 {
+		t.Fatal(res.Code, res.Body)
+	}
+	if res := call("POST", url+"/deploy", token(42), nil); res.Code != 405 {
+		t.Fatal(res.Code)
+	}
+	files["main.ts"] = []byte(`console.log("two")`)
+	files["index.html"] = append(files["index.html"], []byte("<h1>New home</h1>")...)
+	files["about.html"] = []byte("New about page")
+	files["style.css"] = []byte(".new{}")
+	delete(files, "pic.png")
+	files["404.html"] = []byte("@index.html\n")
+	if res := publish(42); res.Code != 201 || !strings.Contains(res.Body.String(), `"version":2`) {
+		t.Fatal(res.Body.String())
+	}
+	if res := call("GET", url+"/main.ts?version=1", "", nil); !strings.Contains(res.Body.String(), "one") {
+		t.Fatal(res.Body.String())
+	}
+	if res := call("GET", url+"/main.ts", "", nil); !strings.Contains(res.Body.String(), "two") {
+		t.Fatal(res.Body.String())
+	}
+	if res := call("GET", url+"/app/route", "", nil); res.Code != 200 || !strings.Contains(res.Body.String(), "version=2") || !strings.Contains(res.Body.String(), `<base href="/">`) {
+		t.Fatal(res.Body.String())
+	}
+	if _, err := store.Stat("websites/42/" + site.AppID + "/2.tgz"); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if res := publish(42); res.Code != 201 {
+				t.Error(res.Body.String())
+			}
+		})
+	}
+	wg.Wait()
+	if got := purges.Load(); got != 6 {
+		t.Errorf("got %d Cloudflare purges for 6 releases", got)
+	}
+	for version := 3; version <= 6; version++ {
+		if _, err := store.Stat(fmt.Sprintf("websites/42/%s/%d.tgz", site.AppID, version)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 99 {
+		if res := call("POST", "/deploy", token(42), nil); res.Code != 201 {
+			t.Fatal(res.Body.String())
+		}
+	}
+	if res := call("POST", "/deploy", token(42), nil); res.Code != 409 {
+		t.Fatal(res.Code, res.Body.String())
+	}
+	if err := store.Put(fmt.Sprintf("websites/42/%s/7.tgz", site.AppID), strings.NewReader("unpublished")); err != nil {
+		t.Fatal(err)
+	}
+	if res := publish(42); res.Code != 201 || !strings.Contains(res.Body.String(), `"version":8`) {
+		t.Fatal(res.Code, res.Body)
+	}
+	if err := db.close(); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := openWebsiteDB(t.TempDir(), store, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.close()
+	router = websiteRouter(store, restored, logger, next)
+	checkRoutes([]route{
+		{"/?version=1", 200, "version=1&amp;x=1#ok", ccImmutable},
+		{"/?version=2", 200, "New home", ccImmutable},
+		{"/", 200, "version=8&amp;x=1#ok", ccTenMinutes},
+		{"/about?version=1", 200, "original page", ccImmutable},
+		{"/about", 200, "New about page", ccTenMinutes},
+		{"/main.ts?version=1", 200, "one", ccImmutable},
+		{"/style.css?version=1", 200, ".ok{}", ccImmutable},
+		{"/pic.png?version=1", 200, string([]byte{1, 2, 3}), ccImmutable},
+		{"/missing?version=1", 404, "missing", ccTenMinutes},
+		{"/missing?version=2", 200, "New home", ccImmutable},
+		{"/?version=7", 404, "version not found", ccTenMinutes},
+		{"/?version=bad", 400, "invalid version", ccTenMinutes},
+	})
+}
+
+func TestWebsiteCompilers(t *testing.T) {
+	if os.Getenv("ESM_TEST_WEBSITE_COMPILERS") == "" {
+		t.Skip("set ESM_TEST_WEBSITE_COMPILERS=1 to install the compilers")
+	}
+	oldConfig, oldNpmRC := config, defaultNpmRC
+	config, defaultNpmRC = DefaultConfig(), nil
+	t.Cleanup(func() { config, defaultNpmRC = oldConfig, oldNpmRC })
+	config.WorkDir = t.TempDir()
+	store, _, _ := newPurgeTestEnv(t)
+	sites := &websiteServer{storage: store}
+	files := map[string][]byte{
+		"index.html":    []byte(`<script type="importmap">{"imports":{"react/jsx-runtime":"https://esm.sh/react@19/jsx-runtime"}}</script><main class="sm:grid text-[#abcdef]"></main>`),
+		"button.tsx":    []byte(`export default () => <button className="underline" />`),
+		"button.vue":    []byte(`<script setup lang="ts">const msg: string = "hello"</script><template><button>{{ msg }}</button></template>`),
+		"button.svelte": []byte(`<script>let msg = "hi"</script><button class:italic={msg}>{msg}</button>`),
+		"style.css":     []byte(`@import "tailwindcss";`),
+	}
+	for name, want := range map[string][]string{"button.tsx": {"react@19/jsx-runtime"}, "button.vue": {"vue", "button"}, "button.svelte": {"svelte", "button"}, "style.css": {".sm\\:grid", ".underline", ".italic", "#abcdef"}} {
+		t.Run(name, func(t *testing.T) {
+			data, err := sites.builtFile(t.Context(), "websites/42/lake-abcdef/1", name, files, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, v := range want {
+				if !bytes.Contains(data, []byte(v)) {
+					t.Errorf("missing %q in %s", v, data)
+				}
+			}
+		})
+	}
+}

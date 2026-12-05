@@ -123,7 +123,7 @@ func cjsModuleLexer(b *BuildContext, cjsEntry string) (ret cjsModuleLexerResult,
 			"--allow-env",
 			// This child imports an untrusted package: withhold the variables
 			// server/config.go reads esm.sh's own credentials from.
-			"--deny-env=NPM_TOKEN,NPM_USER,NPM_PASSWORD,NPM_REGISTRY,STORAGE_ACCESS_KEY_ID,STORAGE_SECRET_ACCESS_KEY,PURGE_GITHUB_CLIENT_SECRET,PURGE_CLOUDFLARE_API_TOKEN,AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN",
+			"--deny-env=NPM_TOKEN,NPM_USER,NPM_PASSWORD,NPM_REGISTRY,STORAGE_ACCESS_KEY_ID,STORAGE_SECRET_ACCESS_KEY,GITHUB_CLIENT_SECRET,CLOUDFLARE_API_TOKEN,PURGE_GITHUB_CLIENT_SECRET,PURGE_CLOUDFLARE_API_TOKEN,AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN",
 			"--no-prompt",
 			"--no-config",
 			"--no-lock",

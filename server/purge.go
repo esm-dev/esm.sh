@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math/rand/v2"
-	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -24,10 +23,6 @@ type purgeRequest struct {
 	// URL is an esm.sh URL (e.g. `https://esm.sh/react@19.0.0`) or a bare
 	// package specifier (e.g. `react@19.0.0`, `@scope/pkg`, `gh/user/repo@main`).
 	URL string `json:"url"`
-	// Challenge and Nonce are the solved proof-of-work from
-	// `GET /pow/challenge?scope=purge` (see newPowChallenge / powVerify).
-	Challenge string `json:"challenge"`
-	Nonce     string `json:"nonce"`
 }
 
 // purgeResponse reports what a cache purge has removed.
@@ -221,17 +216,12 @@ func purgePackageCache(npmrc *NpmRC, metaDB *BuildMetaDB, esmStorage storage.Sto
 // purgeRateAllowed reports whether the client is within the purge rate limit,
 // since each purge forces a costly rebuild of the target package. The sliding
 // window lives in the shared TTL cache, so idle clients are garbage collected.
-func purgeRateAllowed(key string) bool {
+func purgeRateAllowed(userID int64) bool {
 	const (
 		window    = time.Minute
 		rateLimit = 5
 	)
-	// a client usually owns a whole IPv6 /64, so limit the prefix, not the address
-	if ip, err := netip.ParseAddr(strings.TrimPrefix(key, "ip:")); err == nil && ip.Is6() && !ip.Is4In6() {
-		prefix, _ := ip.Prefix(64)
-		key = "ip:" + prefix.String()
-	}
-	key = "purge-rate:" + key
+	key := "purge-rate:" + strconv.FormatInt(userID, 10)
 	unlock := cacheMutex.Lock(key)
 	defer unlock()
 	now := time.Now().UnixMilli()

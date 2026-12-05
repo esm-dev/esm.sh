@@ -5,14 +5,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -51,121 +49,6 @@ func TestParsePurgeInput(t *testing.T) {
 	}
 	if _, err := parsePurgeInput(""); err == nil {
 		t.Fatal("expected an error for empty input")
-	}
-}
-
-// solvePowForTest solves a challenge the same way the purge page does.
-func solvePowForTest(challenge *powChallengeResponse) string {
-	target := strings.Repeat("0", challenge.Difficulty)
-	for nonce := 0; ; nonce++ {
-		sum := sha256.Sum256([]byte(challenge.Salt + strconv.Itoa(nonce)))
-		if strings.HasPrefix(hex.EncodeToString(sum[:]), target) {
-			return strconv.Itoa(nonce)
-		}
-	}
-}
-
-func TestPowChallenge(t *testing.T) {
-	challenge, err := newPowChallenge("purge")
-	if err != nil {
-		t.Fatalf("expected a challenge to be minted: %v", err)
-	}
-	nonce := solvePowForTest(challenge)
-
-	// a rejected request does not use up the solution
-	if powVerify("purge", challenge.ID, nonce, func() bool { return false }) {
-		t.Fatal("expected a rejected request to fail")
-	}
-	// a correctly solved challenge passes and is consumed (single-use), even by a replay that runs while allow does
-	replayed := false
-	if !powVerify("purge", challenge.ID, nonce, func() bool {
-		replayed = powVerify("purge", challenge.ID, nonce, nil)
-		return true
-	}) {
-		t.Fatal("expected the solved challenge to verify")
-	}
-	if replayed {
-		t.Fatal("expected a parallel replay to be rejected")
-	}
-	if powVerify("purge", challenge.ID, nonce, nil) {
-		t.Fatal("expected the challenge to be single-use")
-	}
-
-	// an unsolved challenge is rejected
-	unsolved, err := newPowChallenge("purge")
-	if err != nil {
-		t.Fatalf("expected a challenge to be minted: %v", err)
-	}
-	nonce = "0"
-	for {
-		sum := sha256.Sum256([]byte(unsolved.Salt + nonce))
-		if !strings.HasPrefix(hex.EncodeToString(sum[:]), strings.Repeat("0", unsolved.Difficulty)) {
-			break
-		}
-		nonce += "0"
-	}
-	if powVerify("purge", unsolved.ID, nonce, nil) {
-		t.Fatal("expected an invalid nonce to be rejected")
-	}
-
-	// a challenge is only valid for the scope it was minted for
-	scoped, err := newPowChallenge("purge")
-	if err != nil {
-		t.Fatalf("expected a challenge to be minted: %v", err)
-	}
-	if powVerify("other", scoped.ID, solvePowForTest(scoped), nil) {
-		t.Fatal("expected a challenge to be rejected by another scope")
-	}
-
-	// an unknown scope cannot be minted
-	if _, err := newPowChallenge("nope"); !errors.Is(err, errUnknownPowScope) {
-		t.Fatalf("expected an unknown scope error, got %v", err)
-	}
-
-	// an expired challenge is rejected
-	expired := &powChallengeResponse{Salt: "s", Difficulty: powPolicies["purge"].difficulty}
-	payload := "s." + strconv.FormatInt(time.Now().Add(-time.Minute).Unix(), 10)
-	expired.ID = payload + "." + powSign("purge", payload)
-	if powVerify("purge", expired.ID, solvePowForTest(expired), nil) {
-		t.Fatal("expected an expired challenge to be rejected")
-	}
-
-	// a forged or tampered challenge is rejected
-	forged, err := newPowChallenge("purge")
-	if err != nil {
-		t.Fatal(err)
-	}
-	forgedNonce := solvePowForTest(forged)
-	if powVerify("purge", forged.ID[:len(forged.ID)-1]+"x", forgedNonce, nil) {
-		t.Fatal("expected a tampered signature to be rejected")
-	}
-	if powVerify("purge", "s.9999999999.bad", "0", nil) {
-		t.Fatal("expected a forged challenge to be rejected")
-	}
-
-	// minting challenges keeps no server state
-	for range powSolvedMaxSize + 1 {
-		if _, err := newPowChallenge("purge"); err != nil {
-			t.Fatalf("expected unlimited challenges to be minted: %v", err)
-		}
-	}
-	if !powVerify("purge", forged.ID, forgedNonce, nil) {
-		t.Fatal("expected a challenge to verify after many were minted")
-	}
-}
-
-func TestPurgeRateAllowed(t *testing.T) {
-	t.Cleanup(func() { deleteCacheItemsWithPrefix("purge-rate:") })
-	for i := range 5 {
-		if !purgeRateAllowed(fmt.Sprintf("ip:2001:db8::%x", i+1)) {
-			t.Fatalf("purge %d was rate limited too early", i+1)
-		}
-	}
-	if purgeRateAllowed("ip:2001:db8::ffff") {
-		t.Fatal("expected addresses of one IPv6 /64 to share the rate limit")
-	}
-	if !purgeRateAllowed("ip:2001:db8:0:1::1") || !purgeRateAllowed("ip:192.0.2.1") || !purgeRateAllowed("user:octocat") {
-		t.Fatal("expected other clients to keep their own rate limit")
 	}
 }
 
@@ -413,85 +296,54 @@ func TestPurgeFloatingSpecifier(t *testing.T) {
 	}
 }
 
-func enablePurgeOAuth(t *testing.T) {
+func enableGithubOAuth(t *testing.T) {
 	t.Helper()
-	previous := config.PurgeAPI
-	config.PurgeAPI = PurgeAPIConfig{Enable: true, GithubClientID: "client-id", GithubClientSecret: "client-secret"}
-	t.Cleanup(func() { config.PurgeAPI = previous })
+	previous := *config
+	config.GithubClientID, config.GithubClientSecret = "client-id", "client-secret"
+	t.Cleanup(func() { *config = previous })
 }
 
-func TestPurgeSession(t *testing.T) {
-	oldSecret := config.PurgeAPI.GithubClientSecret
-	config.PurgeAPI.GithubClientSecret = "test-secret"
-	defer func() { config.PurgeAPI.GithubClientSecret = oldSecret }()
+func TestGithubSession(t *testing.T) {
+	enableGithubOAuth(t)
+	oldSecret := config.GithubClientSecret
+	config.GithubClientSecret = "test-secret"
+	defer func() { config.GithubClientSecret = oldSecret }()
 
-	session := &purgeSession{Login: "octocat", ExpiresAt: time.Now().Add(time.Hour).Unix()}
-	value := signPurgeSession(session)
-	if got := parsePurgeSession(value); got == nil || got.Login != "octocat" {
+	session := &githubSession{ID: 42, Login: "octocat", ExpiresAt: time.Now().Add(time.Hour).Unix()}
+	value := signGithubSession(session)
+	if got := parseGithubSession(value); got == nil || got.Login != "octocat" {
 		t.Fatalf("expected a valid session, got %+v", got)
 	}
 
 	// a tampered signature must be rejected
 	tampered := []byte(value)
 	tampered[len(tampered)-1] ^= 1
-	if parsePurgeSession(string(tampered)) != nil {
+	if parseGithubSession(string(tampered)) != nil {
 		t.Fatal("expected a tampered session to be rejected")
 	}
 	// an expired session must be rejected
-	expired := signPurgeSession(&purgeSession{Login: "octocat", ExpiresAt: time.Now().Add(-time.Minute).Unix()})
-	if parsePurgeSession(expired) != nil {
+	expired := signGithubSession(&githubSession{ID: 42, Login: "octocat", ExpiresAt: time.Now().Unix()})
+	if parseGithubSession(expired) != nil {
 		t.Fatal("expected an expired session to be rejected")
 	}
 	// a session signed with another secret must be rejected
-	config.PurgeAPI.GithubClientSecret = "other-secret"
-	if parsePurgeSession(value) != nil {
+	config.GithubClientSecret = "other-secret"
+	if parseGithubSession(value) != nil {
 		t.Fatal("expected a session signed with another secret to be rejected")
 	}
 }
 
-func TestPurgeOAuthLoginRedirect(t *testing.T) {
-	enablePurgeOAuth(t)
-	oldOrigin := config.CdnOrigin
+func TestGithubLogin(t *testing.T) {
+	enableGithubOAuth(t)
 	config.CdnOrigin = "https://esm.sh"
-	defer func() { config.CdnOrigin = oldOrigin }()
-
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "https://esm.sh/purge/login", nil)
-	purgeOAuthLogin(w, r)
-	res := w.Result()
-	if res.StatusCode != http.StatusFound {
-		t.Fatalf("expected a redirect, got %d", res.StatusCode)
-	}
-	location := res.Header.Get("Location")
-	if !strings.HasPrefix(location, githubOAuthAuthorizeURL) ||
-		!strings.Contains(location, "client_id=client-id") ||
-		!strings.Contains(location, "scope=read%3Auser") {
-		t.Fatalf("unexpected authorize redirect: %s", location)
-	}
-	var state string
-	for _, cookie := range res.Cookies() {
-		if cookie.Name == purgeOAuthStateCookie {
-			state = cookie.Value
-		}
-	}
-	if state == "" {
-		t.Fatal("expected an oauth state cookie")
-	}
-}
-
-func TestPurgeOAuthCallback(t *testing.T) {
-	enablePurgeOAuth(t)
-	oldOrigin := config.CdnOrigin
 	oldTokenURL, oldUserURL := githubOAuthTokenURL, githubUserAPIURL
-	defer func() {
-		config.CdnOrigin = oldOrigin
-		githubOAuthTokenURL, githubUserAPIURL = oldTokenURL, oldUserURL
-	}()
-	config.CdnOrigin = "https://esm.sh"
-
+	t.Cleanup(func() { githubOAuthTokenURL, githubUserAPIURL = oldTokenURL, oldUserURL })
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/token":
+			if r.FormValue("redirect_uri") != "https://esm.sh/login" || r.FormValue("code") != "abc" {
+				t.Error("incorrect OAuth code exchange")
+			}
 			w.Header().Set("Content-Type", "application/json")
 			w.Write([]byte(`{"access_token":"token"}`))
 		case "/user":
@@ -500,7 +352,7 @@ func TestPurgeOAuthCallback(t *testing.T) {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`{"login":"octocat"}`))
+			w.Write([]byte(`{"id":42,"login":"octocat"}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -509,58 +361,73 @@ func TestPurgeOAuthCallback(t *testing.T) {
 	githubOAuthTokenURL = server.URL + "/token"
 	githubUserAPIURL = server.URL + "/user"
 
-	logger, err := log.New("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	logger.SetOutput(io.Discard)
-
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "https://esm.sh/purge/callback?code=abc&state=state", nil)
-	r.AddCookie(&http.Cookie{Name: purgeOAuthStateCookie, Value: "state"})
-	purgeOAuthCallback(w, r, logger)
-	res := w.Result()
-	if res.StatusCode != http.StatusFound || res.Header.Get("Location") != "/purge" {
-		t.Fatalf("expected a redirect to /purge, got %d %q", res.StatusCode, res.Header.Get("Location"))
-	}
-	var sessionCookie *http.Cookie
-	for _, cookie := range res.Cookies() {
-		if cookie.Name == purgeSessionCookie {
-			sessionCookie = cookie
+	store, _, logger := newPurgeTestEnv(t)
+	handler := esmRouter(store, logger)
+	request := func(path string, cookie *http.Cookie, auth string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "https://esm.sh"+path, nil)
+		if cookie != nil {
+			r.AddCookie(cookie)
 		}
+		if auth != "" {
+			r.Header.Set("Authorization", auth)
+		}
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, r)
+		if res.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("cacheable login response")
+		}
+		return res
 	}
-	if sessionCookie == nil || parsePurgeSession(sessionCookie.Value) == nil || parsePurgeSession(sessionCookie.Value).Login != "octocat" {
-		t.Fatalf("expected a signed session for octocat, got %+v", sessionCookie)
+	start := request("/login", nil, "")
+	redirect, err := start.Result().Location()
+	if err != nil || start.Code != 302 || !strings.HasPrefix(redirect.String(), githubOAuthAuthorizeURL+"?") || redirect.Query().Get("redirect_uri") != "https://esm.sh/login" {
+		t.Fatalf("invalid OAuth redirect: %v", redirect)
 	}
-}
-
-func TestPurgeOAuthCallbackRejectsBadState(t *testing.T) {
-	enablePurgeOAuth(t)
-
-	logger, err := log.New("")
-	if err != nil {
-		t.Fatal(err)
+	cookies := start.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != githubStateCookie || cookies[0].Path != "/login" || !cookies[0].HttpOnly || !cookies[0].Secure {
+		t.Fatal("expected a private OAuth state cookie on /login")
 	}
-	logger.SetOutput(io.Discard)
-
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "https://esm.sh/purge/callback?code=abc&state=forged", nil)
-	r.AddCookie(&http.Cookie{Name: purgeOAuthStateCookie, Value: "state"})
-	purgeOAuthCallback(w, r, logger)
-	if location := w.Result().Header.Get("Location"); !strings.Contains(location, "error=") {
-		t.Fatalf("expected an error redirect, got %q", location)
+	state := redirect.Query().Get("state")
+	if state == "" || state != cookies[0].Value {
+		t.Fatal("missing OAuth state")
+	}
+	if res := request("/login?code=abc&state=wrong", cookies[0], ""); res.Code != 400 {
+		t.Fatal("expected an invalid state error", res.Code)
+	}
+	if res := request("/login?error=access_denied&state="+state, cookies[0], ""); res.Code != 400 {
+		t.Fatal("expected an OAuth denial", res.Code)
+	}
+	const lifetime = 30 * 24 * time.Hour
+	earliestExpiry := time.Now().Add(lifetime).Unix()
+	res := request("/login?code=abc&state="+state, cookies[0], "")
+	_, token, _ := strings.Cut(strings.TrimSpace(res.Body.String()), "\n")
+	session := parseGithubSession(token)
+	if res.Code != 200 || session == nil || session.ID != 42 || session.Login != "octocat" {
+		t.Fatal("expected a signed login token for GitHub user 42")
+	}
+	if session.ExpiresAt < earliestExpiry || session.ExpiresAt > time.Now().Add(lifetime).Unix() {
+		t.Fatalf("expected a 30-day token, got expiry %v", time.Unix(session.ExpiresAt, 0))
+	}
+	if expired := res.Result().Cookies(); len(expired) != 1 || expired[0].Name != githubStateCookie || expired[0].MaxAge != -1 {
+		t.Fatal("expected the OAuth state cookie to be cleared")
+	}
+	if res := request("/login", nil, "Bearer "+token); res.Code != 200 || !strings.Contains(res.Body.String(), `"login":"octocat"`) {
+		t.Fatal("login did not validate the token", res.Code)
+	}
+	if res := request("/login", nil, "Bearer invalid"); res.Code != 401 {
+		t.Fatal("expected an invalid token error", res.Code)
 	}
 }
 
 func TestCloudflarePurge(t *testing.T) {
-	oldZone, oldToken, oldBase := config.PurgeAPI.CloudflareZoneID, config.PurgeAPI.CloudflareAPIToken, cloudflareAPIBaseURL
+	oldZone, oldToken, oldBase := config.CloudflareZoneID, config.CloudflareAPIToken, cloudflareAPIBaseURL
 	oldWorkDir := config.WorkDir
 	defer func() {
-		config.PurgeAPI.CloudflareZoneID, config.PurgeAPI.CloudflareAPIToken, cloudflareAPIBaseURL = oldZone, oldToken, oldBase
+		config.CloudflareZoneID, config.CloudflareAPIToken, cloudflareAPIBaseURL = oldZone, oldToken, oldBase
 		config.WorkDir = oldWorkDir
 	}()
-	config.PurgeAPI.CloudflareZoneID = "zone"
-	config.PurgeAPI.CloudflareAPIToken = "token"
+	config.CloudflareZoneID = "zone"
+	config.CloudflareAPIToken = "token"
 	config.WorkDir = t.TempDir()
 
 	var requests []map[string][]string
@@ -636,12 +503,12 @@ func TestCloudflarePurge(t *testing.T) {
 }
 
 func TestCloudflarePurgeResponse(t *testing.T) {
-	oldZone, oldToken, oldBase := config.PurgeAPI.CloudflareZoneID, config.PurgeAPI.CloudflareAPIToken, cloudflareAPIBaseURL
+	oldZone, oldToken, oldBase := config.CloudflareZoneID, config.CloudflareAPIToken, cloudflareAPIBaseURL
 	defer func() {
-		config.PurgeAPI.CloudflareZoneID, config.PurgeAPI.CloudflareAPIToken, cloudflareAPIBaseURL = oldZone, oldToken, oldBase
+		config.CloudflareZoneID, config.CloudflareAPIToken, cloudflareAPIBaseURL = oldZone, oldToken, oldBase
 	}()
-	config.PurgeAPI.CloudflareZoneID = "zone"
-	config.PurgeAPI.CloudflareAPIToken = "token"
+	config.CloudflareZoneID = "zone"
+	config.CloudflareAPIToken = "token"
 
 	for _, test := range []struct {
 		name    string
@@ -678,64 +545,6 @@ func TestCloudflarePurgeResponse(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestPowChallengeRoute(t *testing.T) {
-	previousConfig, previousNpmRC := config, defaultNpmRC
-	testConfig := *config
-	testConfig.WorkDir = t.TempDir()
-	config, defaultNpmRC = &testConfig, nil
-	t.Cleanup(func() { config, defaultNpmRC = previousConfig, previousNpmRC })
-
-	fs, err := storage.NewFSStorage(filepath.Join(config.WorkDir, "storage"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	logger := new(log.Logger)
-	logger.SetOutput(io.Discard)
-	handler := esmRouter(fs, logger)
-
-	request := func(target string) *httptest.ResponseRecorder {
-		res := httptest.NewRecorder()
-		handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "http://localhost"+target, nil))
-		return res
-	}
-
-	t.Run("generic scope", func(t *testing.T) {
-		res := request("/pow/challenge?scope=purge")
-		if res.Code != 200 || res.Header().Get("Cache-Control") != "no-store" {
-			t.Fatalf("HTTP %d: %s", res.Code, res.Body.String())
-		}
-		var challenge powChallengeResponse
-		if err := json.Unmarshal(res.Body.Bytes(), &challenge); err != nil {
-			t.Fatal(err)
-		}
-		if challenge.ID == "" || challenge.Scope != "purge" || challenge.Difficulty != powPolicies["purge"].difficulty {
-			t.Fatalf("unexpected challenge: %+v", challenge)
-		}
-	})
-
-	t.Run("unknown scope", func(t *testing.T) {
-		if res := request("/pow/challenge?scope=nope"); res.Code != 400 {
-			t.Fatalf("expected 400, got %d: %s", res.Code, res.Body.String())
-		}
-	})
-
-	t.Run("purge page is self-contained", func(t *testing.T) {
-		res := request("/purge")
-		if res.Code != 200 || !strings.HasPrefix(res.Header().Get("Content-Type"), "text/html") {
-			t.Fatalf("/purge: HTTP %d content-type %q", res.Code, res.Header().Get("Content-Type"))
-		}
-		body := res.Body.String()
-		if strings.Contains(body, "shared.css") || strings.Contains(body, "shared.mjs") {
-			t.Fatal("expected the purge page to inline its assets")
-		}
-		for _, inline := range []string{"solvePow", "fetchPowChallenge"} {
-			if !strings.Contains(body, inline) {
-				t.Fatalf("expected the purge page to inline %s", inline)
-			}
-		}
-	})
 }
 
 func TestPurgeRejectsUnsafePackage(t *testing.T) {
@@ -921,7 +730,7 @@ func TestPurgeEmptyCacheKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(report["cacheKeys"]) != "[]" {
-		t.Fatalf("missing cacheKeys array required by purge page: %s", body)
+		t.Fatalf("missing cacheKeys array in purge response: %s", body)
 	}
 }
 
@@ -935,11 +744,54 @@ func TestPurgeRouteRegressions(t *testing.T) {
 	cfg := *config
 	cfg.WorkDir = t.TempDir()
 	cfg.NpmRegistry = registry.URL + "/"
-	cfg.PurgeAPI = PurgeAPIConfig{Enable: true}
+	cfg.GithubClientID, cfg.GithubClientSecret = "client", "secret"
 	config, defaultNpmRC = &cfg, nil
 	t.Cleanup(func() { config, defaultNpmRC = oldConfig, oldNpmRC })
 	fs, _, logger := newPurgeTestEnv(t)
 	handler := esmRouter(fs, logger)
+
+	token := func(id int64) string {
+		return signGithubSession(&githubSession{ID: id, Login: "octocat", ExpiresAt: time.Now().Add(time.Hour).Unix()})
+	}
+	post := func(body, bearer string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "https://esm.sh/purge", strings.NewReader(body))
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		return res
+	}
+	t.Cleanup(func() { deleteCacheItemsWithPrefix("purge-rate:") })
+
+	t.Run("authentication", func(t *testing.T) {
+		expired := signGithubSession(&githubSession{ID: 42, Login: "octocat", ExpiresAt: time.Now().Unix()})
+		for _, bearer := range []string{"", "invalid", expired} {
+			if res := post(`{"url":"purge-missing"}`, bearer); res.Code != 401 {
+				t.Fatal("expected authentication error", res.Code)
+			}
+		}
+		valid := token(42)
+		secret := cfg.GithubClientSecret
+		cfg.GithubClientSecret = ""
+		defer func() { cfg.GithubClientSecret = secret }()
+		if res := post(`{"url":"purge-missing"}`, valid); res.Code != 401 {
+			t.Fatal("expected authentication to fail without OAuth configuration", res.Code)
+		}
+	})
+
+	t.Run("retired routes", func(t *testing.T) {
+		for _, path := range []string{"/purge", "/purge/login", "/purge/callback", "/purge/auth.json", "/purge/logout", "/pow/challenge?scope=purge"} {
+			res := httptest.NewRecorder()
+			handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "https://esm.sh"+path, nil))
+			if path == "/purge" && res.Code == 405 && res.Header().Get("Allow") == "POST" {
+				continue
+			}
+			if path == "/purge" || res.Code != 404 {
+				t.Errorf("%s: HTTP %d", path, res.Code)
+			}
+		}
+	})
 
 	t.Run("negative cache", func(t *testing.T) {
 		key := "404:purge-missing@latest"
@@ -948,15 +800,7 @@ func TestPurgeRouteRegressions(t *testing.T) {
 			deleteCacheItem(key)
 			deleteCacheItemsWithPrefix("npm:purge-missing@")
 		})
-		challenge, err := newPowChallenge("purge")
-		if err != nil {
-			t.Fatal(err)
-		}
-		body, _ := json.Marshal(purgeRequest{URL: "purge-missing", Challenge: challenge.ID, Nonce: solvePowForTest(challenge)})
-		req := httptest.NewRequest(http.MethodPost, "https://esm.sh/purge", strings.NewReader(string(body)))
-		req.RemoteAddr = "192.0.2.100:1234"
-		res := httptest.NewRecorder()
-		handler.ServeHTTP(res, req)
+		res := post(`{"url":"purge-missing"}`, token(42))
 		if res.Code != 200 {
 			t.Fatalf("HTTP %d: %s", res.Code, res.Body.String())
 		}
@@ -969,28 +813,19 @@ func TestPurgeRouteRegressions(t *testing.T) {
 		}
 	})
 
-	t.Run("spoofed forwarded address", func(t *testing.T) {
-		t.Cleanup(func() { deleteCacheItemsWithPrefix("purge-rate:ip:") })
+	t.Run("per-account quota", func(t *testing.T) {
 		for i := range 6 {
-			// the quota is counted after the proof-of-work, the invalid url fails later with 400
-			challenge, err := newPowChallenge("purge")
-			if err != nil {
-				t.Fatal(err)
-			}
-			body, _ := json.Marshal(purgeRequest{URL: "", Challenge: challenge.ID, Nonce: solvePowForTest(challenge)})
-			req := httptest.NewRequest(http.MethodPost, "https://esm.sh/purge", strings.NewReader(string(body)))
-			req.RemoteAddr = "192.0.2.101:1234"
-			req.Header.Set("X-Real-IP", "198.51.100."+string(rune('1'+i)))
-			req.Header.Set("X-Forwarded-For", "198.51.100."+string(rune('1'+i)))
-			res := httptest.NewRecorder()
-			handler.ServeHTTP(res, req)
-			want := 400
+			res := post(`{"url":"purge-missing"}`, token(43))
+			want := 200
 			if i == 5 {
 				want = 429
 			}
 			if res.Code != want {
 				t.Fatalf("request %d: HTTP %d, want %d", i+1, res.Code, want)
 			}
+		}
+		if res := post(`{"url":"purge-missing"}`, token(44)); res.Code != 200 {
+			t.Fatal("expected an independent account quota", res.Code)
 		}
 	})
 }

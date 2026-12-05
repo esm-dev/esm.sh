@@ -26,6 +26,7 @@ type Storage interface {
 	Stat(key string) (stat Stat, err error)
 	StatContext(ctx context.Context, key string) (stat Stat, err error)
 	Get(key string) (content io.ReadCloser, stat Stat, err error)
+	Create(ctx context.Context, key string, data []byte) (created bool, err error)
 	Put(key string, r io.Reader) error
 	PutContext(ctx context.Context, key string, r io.Reader) error
 	Delete(key string) error

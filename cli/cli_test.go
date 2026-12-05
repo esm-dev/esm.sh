@@ -22,11 +22,15 @@ func TestCommandExitStatus(t *testing.T) {
 		html string
 		err  string
 	}{
+		{args: []string{"init", "--help"}},
+		{args: []string{"init", "one", "two"}, err: initUsage},
 		{args: []string{"add", "--no-prompt", "invalid package"}, err: "Failed to add imports"},
 		{args: []string{"tidy"}, err: "index.html not found"},
 		{args: []string{"tidy"}, html: `<script type="importmap">invalid</script>`, err: "invalid importmap script"},
 		{args: []string{"add", "--help"}},
 		{args: []string{"tidy", "--help"}},
+		{args: []string{"purge", "--help"}},
+		{args: []string{"purge"}, err: "Usage: esm.sh purge <package|url>"},
 	} {
 		t.Run(strings.Join(tc.args, " ")+tc.html, func(t *testing.T) {
 			t.Chdir(t.TempDir())
@@ -48,5 +52,27 @@ func TestCommandExitStatus(t *testing.T) {
 				t.Fatalf("expected exit 1 and %q on stderr, got %v: %s", tc.err, err, &stderr)
 			}
 		})
+	}
+}
+
+func TestInitNamedWebsite(t *testing.T) {
+	t.Chdir(t.TempDir())
+	args := []string{"arts & crafts"}
+	if err := initCommand(args, os.Stdout); err != nil {
+		t.Fatal(err)
+	}
+	const path = "arts & crafts/index.html"
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "<title>arts &amp; crafts</title>") {
+		t.Fatalf("unexpected starter: %s (%v)", data, err)
+	}
+	if err := os.WriteFile(path, []byte("edited"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := initCommand(args, os.Stdout); !os.IsExist(err) {
+		t.Fatalf("expected an existing directory error, got %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "edited" {
+		t.Fatal("existing site changed", err)
 	}
 }

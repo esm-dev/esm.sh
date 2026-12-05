@@ -10,7 +10,12 @@ const helpMessage = "\033[30mesm.sh - A no-build tool for modern web development
 Usage: esm.sh [command] [options]
 
 Commands:
+  init [app-name]       Create a no-build website (default: myapp)
   add [...imports]      Add imports to the "importmap" script in index.html
+  config [subcommand]   List, set, or unset CLI settings
+  login                 Sign in with GitHub
+  deploy [directory]    Deploy a no-build website
+  purge <package|url>   Purge the cache for a package
   tidy                  Clean up and optimize the "importmap" script in index.html
 
 Options:
@@ -23,11 +28,22 @@ func Run() {
 		fmt.Print(helpMessage)
 		return
 	}
-	switch command := os.Args[1]; command {
+	var err error
+	switch os.Args[1] {
+	case "init":
+		err = initCommand(os.Args[2:], os.Stdout)
 	case "add":
 		Add()
 	case "tidy":
 		Tidy()
+	case "config":
+		err = configCommand(os.Args[2:], os.Stdout)
+	case "login":
+		err = loginCommand()
+	case "deploy":
+		err = deployCommand()
+	case "purge":
+		err = purgeCommand()
 	case "version":
 		fmt.Println("esm.sh CLI " + VERSION)
 	default:
@@ -42,5 +58,9 @@ func Run() {
 			}
 		}
 		fmt.Print(helpMessage)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 }
