@@ -29,7 +29,7 @@ Client IPs come from the connection by default. Behind a reverse proxy, set `tru
 
 ### Cache Purge
 
-Run `esm.sh login` and `esm.sh purge <package|url>` to refresh a package on your server. Set `ESM_SH_ORIGIN` to your server’s origin for both commands.
+Run `esm.sh login` and `esm.sh purge <package|url>` to refresh a package on your server. Choose your server with `esm.sh config set cdnOrigin https://cdn.example.com`.
 
 - An exact version removes its builds, source maps, type declarations, build metadata, and local npm store copy.
 - A bare name, dist-tag, range, date, or GitHub branch only refreshes version resolution. Existing builds are reused if the version has not changed.
@@ -72,7 +72,7 @@ The server keeps website owners, account quotas, and every published deployment 
 
 On a website host, `/?version=1` serves the first release and `/about?version=1` serves its About page. Omit `version` to follow the latest deployment.
 
-For local development, set `ESM_SH_ORIGIN=http://localhost:8080` in the CLI environment. The default `websiteHost` is `local`. Set `websiteHost` to `localhost` to use browser loopback subdomains, or map the generated `<appid>.local` to `127.0.0.1` in local DNS or your hosts file. You can also use `curl --resolve <appid>.local:8080:127.0.0.1 http://<appid>.local:8080/`.
+For local development, run `esm.sh config set cdnOrigin http://localhost:8080`. The default `websiteHost` is `local`. Set `websiteHost` to `localhost` to use browser loopback subdomains, or map the generated `<appid>.local` to `127.0.0.1` in local DNS or your hosts file. You can also use `curl --resolve <appid>.local:8080:127.0.0.1 http://<appid>.local:8080/`.
 
 ### Deploy API
 

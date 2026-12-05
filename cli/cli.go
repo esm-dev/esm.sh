@@ -11,6 +11,7 @@ Usage: esm.sh [command] [options]
 
 Commands:
   add [...imports]      Add imports to the "importmap" script in index.html
+  config [subcommand]   List, set, or unset CLI settings
   login                 Sign in with GitHub
   deploy [directory]    Deploy a no-build website
   purge <package|url>   Purge the cache for a package
@@ -26,16 +27,16 @@ func Run() {
 		fmt.Print(helpMessage)
 		return
 	}
+	var err error
 	switch command := os.Args[1]; command {
 	case "add":
 		Add()
 	case "tidy":
 		Tidy()
+	case "config":
+		err = configCommand(os.Args[2:], os.Stdout)
 	case "login", "deploy", "purge":
-		if err := remoteCommand(command); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
+		err = remoteCommand(command)
 	case "version":
 		fmt.Println("esm.sh CLI " + VERSION)
 	default:
@@ -50,5 +51,9 @@ func Run() {
 			}
 		}
 		fmt.Print(helpMessage)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 }

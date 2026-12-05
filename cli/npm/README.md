@@ -28,6 +28,20 @@ Or use `npx esm.sh` without installation:
 npx esm.sh [command]
 ```
 
+### Configure the CDN
+
+Run `esm.sh config` or `esm.sh config list` to see the settings. The CLI saves them in `~/.esm.sh/config`.
+
+```sh
+esm.sh config set cdnOrigin https://cdn.example.com
+esm.sh config list
+esm.sh config unset cdnOrigin https://cdn.example.com
+```
+
+`cdnOrigin` accepts an HTTP or HTTPS origin with an optional port. A missing or invalid value uses `https://esm.sh`. The `unset` command removes a matching value and restores the default.
+
+For imports, an explicit `config.cdn` in the project's import map takes precedence. For login, deploy, and purge, `ESM_SH_ORIGIN` overrides the saved setting. These commands require HTTPS or a local HTTP origin such as `http://localhost:8080`.
+
 ### Deploy a website
 
 Run these commands in the directory that contains your `index.html`.
@@ -64,6 +78,7 @@ Usage: esm.sh [command] [options]
 
 Commands:
   add [...imports]      Add imports to the "importmap" script in index.html
+  config [subcommand]   List, set, or unset CLI settings
   login                 Sign in with GitHub
   deploy [directory]    Deploy a no-build website
   purge <package|url>   Purge the cache for a package

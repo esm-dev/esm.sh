@@ -76,13 +76,16 @@ func TestLoginDeployAndPurge(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	for _, command := range []string{"login", "deploy", "deploy", "purge"} {
+	for _, command := range []string{"config", "login", "deploy", "deploy", "purge"} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", command)
+		if command == "config" {
+			cmd.Args = append(cmd.Args, "set", "cdnOrigin", srv.URL)
+		}
 		if command == "purge" {
 			cmd.Args = append(cmd.Args, "@scope/pkg@1.2.3")
 		}
 		cmd.Dir = site
-		cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "ESM_SH_ORIGIN="+srv.URL, "HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+dir, "AppData="+dir)
+		cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "ESM_SH_ORIGIN=", "HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+dir, "AppData="+dir)
 		cmd.Stdin = bytes.NewBufferString("test-session\n")
 		output, err := cmd.CombinedOutput()
 		if err != nil {
@@ -108,6 +111,11 @@ func TestLoginDeployAndPurge(t *testing.T) {
 	}
 	if reservations != 1 || version != 2 {
 		t.Fatal(reservations, version)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", "purge", "@scope/pkg@1.2.3")
+	cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "HOME="+dir, "USERPROFILE="+dir, "ESM_SH_ORIGIN=http://cdn.example")
+	if output, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(output, []byte("require HTTPS")) {
+		t.Fatalf("expected the HTTP override to be refused before sending a token: %s", output)
 	}
 }
 

@@ -2,6 +2,7 @@ package importmap
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -15,6 +16,8 @@ import (
 	"github.com/ije/gox/term"
 	"github.com/ije/gox/utils"
 )
+
+const DefaultCDNOrigin = "https://esm.sh"
 
 // Config represents the configuration of an import map.
 type Config struct {
@@ -100,12 +103,13 @@ type ImportMapJson struct {
 // ImportMap represents an import maps that follows the import maps specification:
 // https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script/type/importmap
 type ImportMap struct {
-	config    Config
-	Imports   *Imports
-	scopes    map[string]*Imports
-	integrity *Imports
-	baseUrl   *url.URL
-	lock      sync.RWMutex
+	config     Config
+	DefaultCDN string
+	Imports    *Imports
+	scopes     map[string]*Imports
+	integrity  *Imports
+	baseUrl    *url.URL
+	lock       sync.RWMutex
 }
 
 // Blank creates a new import map with empty imports and scopes.
@@ -308,7 +312,7 @@ func ParseSpecifier(specifier string) (imp Import, err error) {
 }
 
 func (im *ImportMap) FetchImportMeta(imp Import) (meta ImportMeta, err error) {
-	return fetchImportMeta(im.cdnOrigin(), imp, im.target())
+	return fetchImportMeta(im.CDNOrigin(), imp, im.target())
 }
 
 // AddImportFromSpecifier adds an import from a specifier to the import map.
@@ -328,7 +332,7 @@ func (im *ImportMap) AddImport(imp ImportMeta, noSRI bool) (warnings []string, e
 
 // addImport adds an import to the import map.
 func (im *ImportMap) addImport(mark *sync.Map, imp ImportMeta, indirect bool, targetImports *Imports, noSRI bool) (warnings []string, errors []error) {
-	cdnOrigin := im.cdnOrigin()
+	cdnOrigin := im.CDNOrigin()
 	cdnScopeImportsMap := im.getOrCreateScopeImports(cdnOrigin + "/")
 
 	imports := im.Imports
@@ -466,12 +470,12 @@ func (im *ImportMap) addImport(mark *sync.Map, imp ImportMeta, indirect bool, ta
 	return
 }
 
-func (im *ImportMap) cdnOrigin() string {
+func (im *ImportMap) CDNOrigin() string {
 	cdn := im.config.CDN
 	if strings.HasPrefix(cdn, "https://") || strings.HasPrefix(cdn, "http://") {
 		return strings.TrimRight(cdn, "/")
 	}
-	return "https://esm.sh"
+	return cmp.Or(im.DefaultCDN, DefaultCDNOrigin)
 }
 
 // [warning] the meta and the module url must use the same target, or the integrity won't match the module

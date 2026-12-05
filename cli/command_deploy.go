@@ -37,13 +37,22 @@ func remoteCommand(command string) error {
 	if len(args) > 1 || command == "login" && len(args) != 0 || command == "purge" && (len(args) == 0 || strings.TrimSpace(args[0]) == "") {
 		return errors.New(usage)
 	}
-	origin := strings.TrimRight(os.Getenv("ESM_SH_ORIGIN"), "/")
-	if origin == "" {
-		origin = "https://esm.sh"
+	var origin string
+	if override := os.Getenv("ESM_SH_ORIGIN"); override != "" {
+		origin = normalizeOrigin(override)
+		if origin == "" {
+			return errors.New("ESM_SH_ORIGIN must be a valid URL origin")
+		}
+	} else {
+		var err error
+		origin, err = configuredCDNOrigin()
+		if err != nil {
+			return err
+		}
 	}
 	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || !(u.Scheme == "https" || u.Scheme == "http" && (u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback())) {
-		return errors.New("ESM_SH_ORIGIN must be an HTTPS origin or a local HTTP origin")
+	if err != nil || u.Scheme == "http" && !strings.EqualFold(u.Hostname(), "localhost") && !net.ParseIP(u.Hostname()).IsLoopback() {
+		return errors.New("GitHub login tokens require HTTPS or a loopback HTTP origin")
 	}
 	client := &http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	if command == "login" {

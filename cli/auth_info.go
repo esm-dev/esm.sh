@@ -13,11 +13,10 @@ import (
 )
 
 func authToken(origin, newToken string) (string, error) {
-	home, err := os.UserHomeDir()
+	dir, err := cliHome()
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(home, ".esm.sh")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
@@ -62,11 +61,7 @@ func authToken(origin, newToken string) (string, error) {
 		}
 	}
 	tokens[origin] = newToken
-	data, err := json.MarshalIndent(tokens, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	if err := replaceFile(root, "authInfo", append(data, '\n'), 0600); err != nil {
+	if err := writeSettings(root, "authInfo", tokens); err != nil {
 		return "", err
 	}
 	if legacy != "" {
