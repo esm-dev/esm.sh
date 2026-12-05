@@ -20,6 +20,23 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
+func TestWebsiteWords(t *testing.T) {
+	if len(websiteWords) == 0 {
+		t.Fatal("empty website word list")
+	}
+	seen := make(map[string]bool, len(websiteWords))
+	for _, word := range websiteWords {
+		id := word + "-abcd2345"
+		if len(id) > 63 || !website.ValidID.MatchString(id) {
+			t.Errorf("invalid website word %q", word)
+		}
+		if seen[word] {
+			t.Errorf("duplicate website word %q", word)
+		}
+		seen[word] = true
+	}
+}
+
 type websiteBackupStore struct {
 	storage.Storage
 	put func(context.Context, string, io.Reader) error

@@ -3,12 +3,14 @@ package server
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
+	cryptorand "crypto/rand"
+	_ "embed"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -24,7 +26,11 @@ import (
 
 const websiteDBName = "websites.db"
 
+//go:embed website_words.txt
+var websiteWordsText string
+
 var (
+	websiteWords      = strings.Fields(websiteWordsText)
 	websiteRecords    = []byte("websites")
 	websiteVersions   = []byte("versions")
 	websiteMeta       = []byte("meta")
@@ -394,13 +400,10 @@ func (db *websiteDB) get(id string, version int) (record websiteRecord, err erro
 }
 
 func (db *websiteDB) reserve(uid int64) (string, error) {
-	words := [...]string{"birch", "cedar", "clover", "coral", "fern", "grove", "lake", "maple", "meadow", "moon", "ocean", "olive", "pebble", "pine", "river", "willow"}
 	var id string
 	err := db.update(func(tx *bolt.Tx) error {
 		for {
-			var i [1]byte
-			rand.Read(i[:])
-			id = words[int(i[0])%len(words)] + "-" + strings.ToLower(rand.Text()[:8])
+			id = websiteWords[rand.IntN(len(websiteWords))] + "-" + strings.ToLower(cryptorand.Text()[:8])
 			if tx.Bucket(websiteRecords).Get([]byte(id)) == nil {
 				return (websiteRecord{owner: uid}).save(tx, id)
 			}
