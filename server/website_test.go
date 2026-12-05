@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/esm-dev/esm.sh/internal/website"
+	"github.com/esm-dev/esm.sh/web"
 )
 
 func TestWebsiteDeployment(t *testing.T) {
@@ -79,6 +81,13 @@ func TestWebsiteDeployment(t *testing.T) {
 		"main.ts":    []byte(`import "./dep.js";console.log("one" as string)`), "dep.js": []byte("export {}"),
 		"about.html": []byte("original page"), "404.html": []byte("missing"), "style.css": []byte(".ok{}"), "pic.png": {1, 2, 3},
 	}
+	preview := t.TempDir()
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(preview, name), data, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	local := web.NewHandler(web.Config{AppDir: preview})
 	publish := func(id int64) *httptest.ResponseRecorder {
 		data, err := website.Archive(files)
 		if err != nil {
@@ -113,6 +122,21 @@ func TestWebsiteDeployment(t *testing.T) {
 		{"/about", 200, "original page", ccTenMinutes}, {"/nope", 404, "missing", ccTenMinutes}, {"/pic.png", 200, string([]byte{1, 2, 3}), ccTenMinutes},
 		{"/main.ts?version=3", 404, "version not found", ccTenMinutes},
 	})
+	for _, route := range []string{"/about", "/nope", "/style.css", "/pic.png", "/dep.js"} {
+		for _, method := range []string{"GET", "HEAD"} {
+			hosted := call(method, url+route, "", nil)
+			preview := httptest.NewRecorder()
+			local.ServeHTTP(preview, httptest.NewRequest(method, route+"?version=ignored", nil))
+			if preview.Code != hosted.Code || !bytes.Equal(preview.Body.Bytes(), hosted.Body.Bytes()) {
+				t.Errorf("%s %s: local response differs from deployment", method, route)
+			}
+			for _, header := range []string{"Content-Type", "Content-Length", "X-Content-Type-Options"} {
+				if preview.Header().Get(header) != hosted.Header().Get(header) {
+					t.Errorf("%s %s: %s differs", method, route, header)
+				}
+			}
+		}
+	}
 	if res := call("HEAD", url+"/main.ts", "", nil); res.Code != 200 || res.Body.Len() != 0 {
 		t.Fatal(res.Code, res.Body)
 	}
@@ -211,13 +235,26 @@ func TestWebsiteCompilers(t *testing.T) {
 		"button.tsx":    []byte(`export default () => <button className="underline" />`),
 		"button.vue":    []byte(`<script setup lang="ts">const msg: string = "hello"</script><template><button>{{ msg }}</button></template>`),
 		"button.svelte": []byte(`<script>let msg = "hi"</script><button class:italic={msg}>{msg}</button>`),
-		"style.css":     []byte(`@import "tailwindcss";`),
+		"style.css":     []byte(`@import "tailwindcss"; @import "./theme.css";`),
+		"theme.css":     []byte(`.custom { color: red; }`),
 	}
-	for name, want := range map[string][]string{"button.tsx": {"react@19/jsx-runtime"}, "button.vue": {"vue", "button"}, "button.svelte": {"svelte", "button"}, "style.css": {".sm\\:grid", ".underline", ".italic", "#abcdef"}} {
+	dir := t.TempDir()
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	local := web.NewHandler(web.Config{AppDir: dir})
+	for name, want := range map[string][]string{"button.tsx": {"react@19/jsx-runtime"}, "button.vue": {"vue", "button"}, "button.svelte": {"svelte", "button"}, "style.css": {".sm\\:grid", ".underline", ".italic", "#abcdef", ".custom"}} {
 		t.Run(name, func(t *testing.T) {
 			data, err := sites.builtFile(t.Context(), "websites/42/lake-abcdef/1", name, files, 1)
 			if err != nil {
 				t.Fatal(err)
+			}
+			preview := httptest.NewRecorder()
+			local.ServeHTTP(preview, httptest.NewRequest(http.MethodGet, "/"+name+"?version=99", nil))
+			if preview.Code != 200 || !bytes.Equal(preview.Body.Bytes(), data) {
+				t.Errorf("local and hosted %s output differ: local %d\n%s\nhosted\n%s", name, preview.Code, preview.Body, data)
 			}
 			for _, v := range want {
 				if !bytes.Contains(data, []byte(v)) {
