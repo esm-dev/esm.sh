@@ -79,7 +79,7 @@ For local development, set `ESM_SH_ORIGIN=http://localhost:8080` in the CLI envi
 
 ### Deploy API
 
-Use the session from `esm.sh login` as a bearer token. An empty request reserves an app ID. Add the ID to `index.html` as `<meta name="appid" content="APP_ID">` and upload the gzipped tar archive. Archive paths are relative to the website root.
+Use the bearer token from `esm.sh login`. It expires 30 days after sign-in. An empty request reserves an app ID. Add the ID to `index.html` as `<meta name="appid" content="APP_ID">` and upload the gzipped tar archive. Archive paths are relative to the website root.
 
 ```sh
 curl -X POST -H "Authorization: Bearer $SESSION" "$ORIGIN/deploy"

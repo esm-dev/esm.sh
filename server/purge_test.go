@@ -439,7 +439,7 @@ func TestPurgeSession(t *testing.T) {
 		t.Fatal("expected a tampered session to be rejected")
 	}
 	// an expired session must be rejected
-	expired := signGithubSession(&githubSession{Login: "octocat", ExpiresAt: time.Now().Add(-time.Minute).Unix()})
+	expired := signGithubSession(&githubSession{Login: "octocat", ExpiresAt: time.Now().Unix()})
 	if parseGithubSession(expired) != nil {
 		t.Fatal("expected an expired session to be rejected")
 	}
@@ -530,19 +530,26 @@ func TestPurgeOAuthCallback(t *testing.T) {
 			sessionCookie = cookie
 		}
 	}
-	if sessionCookie == nil || parseGithubSession(sessionCookie.Value) == nil || parseGithubSession(sessionCookie.Value).Login != "octocat" {
-		t.Fatalf("expected a signed session for octocat, got %+v", sessionCookie)
+	if sessionCookie == nil || sessionCookie.MaxAge != 24*60*60 {
+		t.Fatal("expected a 24-hour purge cookie")
+	}
+	if session := parseGithubSession(sessionCookie.Value); session == nil || session.Login != "octocat" {
+		t.Fatal("expected a signed session for octocat")
 	}
 	w = httptest.NewRecorder()
 	r = httptest.NewRequest(http.MethodGet, "https://esm.sh/purge/callback?code=abc&state=cli.state", nil)
 	r.AddCookie(&http.Cookie{Name: purgeOAuthStateCookie, Value: "cli.state"})
+	const lifetime = 30 * 24 * time.Hour
+	earliestExpiry := time.Now().Add(lifetime).Unix()
 	githubOAuthCallback(w, r, logger)
 	_, token, _ := strings.Cut(strings.TrimSpace(w.Body.String()), "\n")
 	session := parseGithubSession(token)
 	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || session == nil || session.ID != 42 {
 		t.Fatal("CLI callback did not issue a private session for GitHub user 42")
 	}
-
+	if session.ExpiresAt < earliestExpiry || session.ExpiresAt > time.Now().Add(lifetime).Unix() {
+		t.Fatalf("expected a 30-day CLI token, got expiry %v", time.Unix(session.ExpiresAt, 0))
+	}
 }
 
 func TestPurgeOAuthCallbackRejectsBadState(t *testing.T) {

@@ -19,7 +19,8 @@ import (
 const (
 	githubSessionCookie   = "purge_session"
 	purgeOAuthStateCookie = "purge_oauth_state"
-	githubSessionTTL      = 24 * time.Hour
+	cliTokenTTL           = 30 * 24 * time.Hour
+	purgeSessionTTL       = 24 * time.Hour
 	purgeOAuthStateTTL    = 10 * time.Minute
 	purgeOAuthScope       = "read:user"
 )
@@ -72,7 +73,7 @@ func parseGithubSession(value string) *githubSession {
 	if err := json.Unmarshal([]byte(raw), &session); err != nil {
 		return nil
 	}
-	if session.Login == "" || time.Now().Unix() > session.ExpiresAt {
+	if session.Login == "" || time.Now().Unix() >= session.ExpiresAt {
 		return nil
 	}
 	return &session
@@ -151,8 +152,8 @@ func githubOAuthCallback(w http.ResponseWriter, r *http.Request, logger *log.Log
 		fail("failed to sign in with GitHub")
 		return
 	}
-	session.ExpiresAt = time.Now().Add(githubSessionTTL).Unix()
 	if strings.HasPrefix(stateCookie.Value, "cli.") {
+		session.ExpiresAt = time.Now().Add(cliTokenTTL).Unix()
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
@@ -160,7 +161,8 @@ func githubOAuthCallback(w http.ResponseWriter, r *http.Request, logger *log.Log
 		fmt.Fprintln(w, signGithubSession(session))
 		return
 	}
-	setPurgeCookie(w, r, githubSessionCookie, signGithubSession(session), int(githubSessionTTL.Seconds()))
+	session.ExpiresAt = time.Now().Add(purgeSessionTTL).Unix()
+	setPurgeCookie(w, r, githubSessionCookie, signGithubSession(session), int(purgeSessionTTL.Seconds()))
 	purgeRedirect(w, "/purge")
 }
 
