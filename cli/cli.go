@@ -10,6 +10,7 @@ const helpMessage = "\033[30mesm.sh - A no-build tool for modern web development
 Usage: esm.sh [command] [options]
 
 Commands:
+  init [app-name]       Create a no-build website (default: myapp)
   add [...imports]      Add imports to the "importmap" script in index.html
   config [subcommand]   List, set, or unset CLI settings
   login                 Sign in with GitHub
@@ -29,6 +30,8 @@ func Run() {
 	}
 	var err error
 	switch command := os.Args[1]; command {
+	case "init":
+		err = initCommand(os.Args[2:], os.Stdout)
 	case "add":
 		Add()
 	case "tidy":
