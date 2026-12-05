@@ -21,7 +21,16 @@ func TestWebsiteDeployment(t *testing.T) {
 	enablePurgeOAuth(t)
 	config.WebsiteHost = "local"
 	store, _, logger := newPurgeTestEnv(t)
-	router := websiteRouter(store, logger, http.NotFoundHandler())
+	db, err := openWebsiteDB(t.TempDir(), store, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.close(); err != nil {
+			t.Error(err)
+		}
+	})
+	router := websiteRouter(store, db, logger, http.NotFoundHandler())
 	token := func(id int64) string {
 		return signGithubSession(&githubSession{ID: id, Login: "user", ExpiresAt: time.Now().Add(time.Hour).Unix()})
 	}
