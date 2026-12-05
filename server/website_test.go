@@ -30,7 +30,8 @@ func TestWebsiteDeployment(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	router := websiteRouter(store, db, logger, http.NotFoundHandler())
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, r.URL.RequestURI()) })
+	router := websiteRouter(store, db, logger, next)
 	token := func(id int64) string {
 		return signGithubSession(&githubSession{ID: id, Login: "user", ExpiresAt: time.Now().Add(time.Hour).Unix()})
 	}
@@ -45,6 +46,13 @@ func TestWebsiteDeployment(t *testing.T) {
 	}
 	if res := call("POST", "/deploy", "", nil); res.Code != 401 {
 		t.Fatal(res.Code)
+	}
+	for _, origin := range []string{"http://esm.sh", "http://local"} {
+		for _, path := range []string{"/react?version=1", "/status.json?version=bad", "/purge?version=1"} {
+			if res := call("GET", origin+path, "", nil); res.Code != 200 || res.Body.String() != path {
+				t.Fatal(origin+path, res.Code, res.Body)
+			}
+		}
 	}
 	reserve := call("POST", "/deploy", token(42), nil)
 	var site struct{ AppID string }
@@ -69,7 +77,7 @@ func TestWebsiteDeployment(t *testing.T) {
 	files := map[string][]byte{
 		"index.html": []byte(`<!DOCTYPE html><head><meta name="appid" content="` + site.AppID + `"><script type="importmap">{"imports":{"entry":"./main.ts","react/jsx-runtime":"https://esm.sh/react@19/jsx-runtime"}}</script></head><script type="module" src="./main.ts?x=1#ok"></script><link href="/style.css" rel="stylesheet"><script src="https://esm.sh/external.js"></script>`),
 		"main.ts":    []byte(`import "./dep.js";console.log("one" as string)`), "dep.js": []byte("export {}"),
-		"about.html": []byte("about"), "404.html": []byte("missing"), "style.css": []byte(".ok{}"), "pic.png": {1, 2, 3},
+		"about.html": []byte("original page"), "404.html": []byte("missing"), "style.css": []byte(".ok{}"), "pic.png": {1, 2, 3},
 	}
 	publish := func(id int64) *httptest.ResponseRecorder {
 		data, err := website.Archive(files)
@@ -84,22 +92,27 @@ func TestWebsiteDeployment(t *testing.T) {
 	if res := publish(42); res.Code != 201 || !strings.Contains(res.Body.String(), `"version":1`) {
 		t.Fatal(res.Body.String())
 	}
-	for _, tc := range []struct {
+	type route struct {
 		path            string
 		status          int
 		contains, cache string
-	}{
-		{"/", 200, "version=1&amp;x=1#ok", ccTenMinutes}, {"/", 200, "https://esm.sh/external.js", ccTenMinutes},
-		{"/", 200, `"entry":"./main.ts?version=1"`, ccTenMinutes},
-		{"/main.ts?version=1", 200, "./dep.js?version=1", ccImmutable}, {"/style.css?version=1", 200, ".ok{}", ccImmutable},
-		{"/about", 200, "about", ccTenMinutes}, {"/nope", 404, "missing", ccTenMinutes}, {"/pic.png", 200, string([]byte{1, 2, 3}), ccTenMinutes},
-		{"/main.ts?version=3", 404, "version not found", ccTenMinutes},
-	} {
-		res := call("GET", url+tc.path, "", nil)
-		if res.Code != tc.status || !strings.Contains(res.Body.String(), tc.contains) || res.Header().Get("Cache-Control") != tc.cache {
-			t.Errorf("%s: %d %v %s", tc.path, res.Code, res.Header(), res.Body.String())
+	}
+	checkRoutes := func(cases []route) {
+		t.Helper()
+		for _, tc := range cases {
+			res := call("GET", url+tc.path, "", nil)
+			if res.Code != tc.status || !strings.Contains(res.Body.String(), tc.contains) || res.Header().Get("Cache-Control") != tc.cache {
+				t.Errorf("%s: %d %v %s", tc.path, res.Code, res.Header(), res.Body)
+			}
 		}
 	}
+	checkRoutes([]route{
+		{"/", 200, "version=1&amp;x=1#ok", ccTenMinutes}, {"/", 200, `src="https://esm.sh/external.js"`, ccTenMinutes},
+		{"/", 200, `"entry":"./main.ts?version=1"`, ccTenMinutes},
+		{"/main.ts?version=1", 200, "./dep.js?version=1", ccImmutable}, {"/style.css?version=1", 200, ".ok{}", ccImmutable},
+		{"/about", 200, "original page", ccTenMinutes}, {"/nope", 404, "missing", ccTenMinutes}, {"/pic.png", 200, string([]byte{1, 2, 3}), ccTenMinutes},
+		{"/main.ts?version=3", 404, "version not found", ccTenMinutes},
+	})
 	if res := call("HEAD", url+"/main.ts", "", nil); res.Code != 200 || res.Body.Len() != 0 {
 		t.Fatal(res.Code, res.Body)
 	}
@@ -107,6 +120,10 @@ func TestWebsiteDeployment(t *testing.T) {
 		t.Fatal(res.Code)
 	}
 	files["main.ts"] = []byte(`console.log("two")`)
+	files["index.html"] = append(files["index.html"], []byte("<h1>New home</h1>")...)
+	files["about.html"] = []byte("New about page")
+	files["style.css"] = []byte(".new{}")
+	delete(files, "pic.png")
 	files["404.html"] = []byte("@index.html\n")
 	if res := publish(42); res.Code != 201 || !strings.Contains(res.Body.String(), `"version":2`) {
 		t.Fatal(res.Body.String())
@@ -148,6 +165,35 @@ func TestWebsiteDeployment(t *testing.T) {
 	if res := call("POST", "/deploy", token(42), nil); res.Code != 409 {
 		t.Fatal(res.Code, res.Body.String())
 	}
+	if err := store.Put(fmt.Sprintf("websites/42/%s/7.tgz", site.AppID), strings.NewReader("unpublished")); err != nil {
+		t.Fatal(err)
+	}
+	if res := publish(42); res.Code != 201 || !strings.Contains(res.Body.String(), `"version":8`) {
+		t.Fatal(res.Code, res.Body)
+	}
+	if err := db.close(); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := openWebsiteDB(t.TempDir(), store, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.close()
+	router = websiteRouter(store, restored, logger, next)
+	checkRoutes([]route{
+		{"/?version=1", 200, "version=1&amp;x=1#ok", ccImmutable},
+		{"/?version=2", 200, "New home", ccImmutable},
+		{"/", 200, "version=8&amp;x=1#ok", ccTenMinutes},
+		{"/about?version=1", 200, "original page", ccImmutable},
+		{"/about", 200, "New about page", ccTenMinutes},
+		{"/main.ts?version=1", 200, "one", ccImmutable},
+		{"/style.css?version=1", 200, ".ok{}", ccImmutable},
+		{"/pic.png?version=1", 200, string([]byte{1, 2, 3}), ccImmutable},
+		{"/missing?version=1", 404, "missing", ccTenMinutes},
+		{"/missing?version=2", 200, "New home", ccImmutable},
+		{"/?version=7", 404, "version not found", ccTenMinutes},
+		{"/?version=bad", 400, "invalid version", ccTenMinutes},
+	})
 }
 
 func TestWebsiteCompilers(t *testing.T) {

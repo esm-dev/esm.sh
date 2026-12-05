@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -24,10 +25,12 @@ import (
 const websiteDBName = "websites.db"
 
 var (
-	websiteRecords  = []byte("websites")
-	websiteMeta     = []byte("meta")
-	pendingBackup   = []byte("pendingBackup")
-	errWebsiteQuota = errors.New("each account can create up to 100 websites")
+	websiteRecords    = []byte("websites")
+	websiteVersions   = []byte("versions")
+	websiteMeta       = []byte("meta")
+	pendingBackup     = []byte("pendingBackup")
+	errWebsiteVersion = errors.New("version not found")
+	errWebsiteQuota   = errors.New("each account can create up to 100 websites")
 )
 
 type websiteRecord struct {
@@ -104,10 +107,31 @@ func openWebsiteDB(dir string, store storage.Storage, logger *log.Logger) (*webs
 	}
 	dirty := false
 	err = db.Update(func(tx *bolt.Tx) error {
-		if tx.Bucket(websiteRecords) != nil {
+		upgrade := tx.Bucket(websiteVersions) == nil
+		history, err := tx.CreateBucketIfNotExists(websiteVersions)
+		if err != nil {
+			return err
+		}
+		if records := tx.Bucket(websiteRecords); records != nil {
 			meta := tx.Bucket(websiteMeta)
 			if meta == nil {
 				return errors.New("invalid website database")
+			}
+			if upgrade {
+				// [warning] older registries only recorded the latest publish. Archives above it may be uncommitted.
+				err := records.ForEach(func(key, data []byte) error {
+					record, err := decodeWebsiteRecord(data)
+					if err != nil || record.version == 0 {
+						return err
+					}
+					_, err = indexWebsiteArchives(store, history, string(key), record.owner, record.version)
+					return err
+				})
+				if err != nil {
+					return err
+				}
+				dirty = true
+				return markWebsiteDBDirty(tx)
 			}
 			if restoredBackup {
 				return meta.Delete(pendingBackup)
@@ -118,8 +142,7 @@ func openWebsiteDB(dir string, store storage.Storage, logger *log.Logger) (*webs
 		if _, err := tx.CreateBucket(websiteRecords); err != nil {
 			return err
 		}
-		meta, err := tx.CreateBucket(websiteMeta)
-		if err != nil {
+		if _, err := tx.CreateBucket(websiteMeta); err != nil {
 			return err
 		}
 		// [warning] import earlier deployments once, before the local registry becomes authoritative.
@@ -145,25 +168,18 @@ func openWebsiteDB(dir string, store storage.Storage, logger *log.Logger) (*webs
 			if err != nil || uid <= 0 {
 				return fmt.Errorf("invalid owner for %s", id)
 			}
-			prefix := "websites/" + string(data) + "/" + id + "/"
-			releases, err := store.List(prefix)
+			latest, err := indexWebsiteArchives(store, history, id, uid, math.MaxInt)
 			if err != nil {
 				return err
 			}
-			record := websiteRecord{owner: uid}
-			for _, release := range releases {
-				name, ok := strings.CutSuffix(strings.TrimPrefix(release, prefix), ".tgz")
-				if version, err := strconv.Atoi(name); ok && err == nil {
-					record.version = max(record.version, version)
-				}
-			}
+			record := websiteRecord{owner: uid, version: latest}
 			if err = record.save(tx, id); err != nil {
 				return err
 			}
 		}
 		dirty = len(keys) > 0
 		if dirty {
-			return meta.Put(pendingBackup, binary.BigEndian.AppendUint64(nil, uint64(tx.ID())))
+			return markWebsiteDBDirty(tx)
 		}
 		return nil
 	})
@@ -277,7 +293,7 @@ func (db *websiteDB) update(fn func(*bolt.Tx) error) error {
 		if err := fn(tx); err != nil {
 			return err
 		}
-		return tx.Bucket(websiteMeta).Put(pendingBackup, binary.BigEndian.AppendUint64(nil, uint64(tx.ID())))
+		return markWebsiteDBDirty(tx)
 	})
 	if err == nil {
 		select {
@@ -288,6 +304,46 @@ func (db *websiteDB) update(fn func(*bolt.Tx) error) error {
 		db.changed <- db.lastChange
 	}
 	return err
+}
+
+func markWebsiteDBDirty(tx *bolt.Tx) error {
+	return tx.Bucket(websiteMeta).Put(pendingBackup, binary.BigEndian.AppendUint64(nil, uint64(tx.ID())))
+}
+
+func websiteVersionKey(id string, version int) []byte {
+	return binary.BigEndian.AppendUint64([]byte(id), uint64(version))
+}
+
+func indexWebsiteArchives(store storage.Storage, history *bolt.Bucket, id string, owner int64, limit int) (int, error) {
+	prefix := fmt.Sprintf("websites/%d/%s/", owner, id)
+	keys, err := store.List(prefix)
+	if err != nil {
+		return 0, err
+	}
+	latest := 0
+	for _, key := range keys {
+		filename, ok := strings.CutPrefix(key, prefix)
+		if !ok {
+			continue
+		}
+		name, ok := strings.CutSuffix(filename, ".tgz")
+		version, err := strconv.Atoi(name)
+		if !ok || err != nil || version < 1 || version > limit || name != strconv.Itoa(version) {
+			continue
+		}
+		if err := history.Put(websiteVersionKey(id, version), []byte{1}); err != nil {
+			return 0, err
+		}
+		latest = max(latest, version)
+	}
+	return latest, nil
+}
+
+func decodeWebsiteRecord(data []byte) (websiteRecord, error) {
+	if len(data) != 16 {
+		return websiteRecord{}, errors.New("invalid website record")
+	}
+	return websiteRecord{int64(binary.BigEndian.Uint64(data)), int(binary.BigEndian.Uint64(data[8:]))}, nil
 }
 
 func (record websiteRecord) save(tx *bolt.Tx, id string) error {
@@ -307,20 +363,31 @@ func (record websiteRecord) save(tx *bolt.Tx, id string) error {
 			return err
 		}
 	}
+	if record.version > 0 {
+		if err := tx.Bucket(websiteVersions).Put(websiteVersionKey(id, record.version), []byte{1}); err != nil {
+			return err
+		}
+	}
 	value := binary.BigEndian.AppendUint64(nil, uint64(record.owner))
 	return sites.Put(key, binary.BigEndian.AppendUint64(value, uint64(record.version)))
 }
 
-func (db *websiteDB) get(id string) (record websiteRecord, err error) {
+func (db *websiteDB) get(id string, version int) (record websiteRecord, err error) {
 	err = db.db.View(func(tx *bolt.Tx) error {
 		data := tx.Bucket(websiteRecords).Get([]byte(id))
 		if data == nil {
 			return storage.ErrNotFound
 		}
-		if len(data) != 16 {
-			return errors.New("invalid website record")
+		record, err = decodeWebsiteRecord(data)
+		if err != nil {
+			return err
 		}
-		record = websiteRecord{int64(binary.BigEndian.Uint64(data)), int(binary.BigEndian.Uint64(data[8:]))}
+		if version > 0 {
+			if tx.Bucket(websiteVersions).Get(websiteVersionKey(id, version)) == nil {
+				return errWebsiteVersion
+			}
+			record.version = version
+		}
 		return nil
 	})
 	return

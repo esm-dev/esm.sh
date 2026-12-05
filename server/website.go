@@ -104,7 +104,7 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 		return
 	}
 	defer unlock()
-	record, err := s.db.get(id)
+	record, err := s.db.get(id, 0)
 	if errors.Is(err, storage.ErrNotFound) || err == nil && record.owner != session.ID {
 		writeJSONError(w, 403, "website does not belong to this account")
 		return
@@ -149,30 +149,31 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 }
 
 func (s *websiteServer) serve(w http.ResponseWriter, r *http.Request, id string) {
-	record, err := s.db.get(id)
+	query := r.URL.Query()
+	requested := 0
+	if query.Has("version") {
+		var err error
+		requested, err = strconv.Atoi(query.Get("version"))
+		if err != nil || requested < 1 {
+			writeStatus(w, 400, "invalid version")
+			return
+		}
+	}
+	record, err := s.db.get(id, requested)
 	if errors.Is(err, storage.ErrNotFound) {
 		writeStatus(w, 404, "website not found")
 		return
 	}
+	if errors.Is(err, errWebsiteVersion) {
+		writeStatus(w, 404, err.Error())
+		return
+	}
 	if err != nil {
-		writeStatus(w, 500, "could not read website owner")
+		writeStatus(w, 500, "could not read website record")
 		return
 	}
 	prefix := fmt.Sprintf("websites/%d/%s/", record.owner, id)
-	query := r.URL.Query()
-	pinned := query.Has("version")
 	version := record.version
-	if pinned {
-		version, err = strconv.Atoi(query.Get("version"))
-		if err != nil || version < 1 {
-			writeStatus(w, 400, "invalid version")
-			return
-		}
-		if version > record.version {
-			writeStatus(w, 404, "version not found")
-			return
-		}
-	}
 	if version == 0 {
 		writeStatus(w, 404, "website has no deployments")
 		return
@@ -252,7 +253,7 @@ func (s *websiteServer) serve(w http.ResponseWriter, r *http.Request, id string)
 			return
 		}
 	}
-	if pinned && status == 200 {
+	if requested > 0 && status == 200 {
 		w.Header().Set("Cache-Control", ccImmutable)
 	}
 	if ct == "" {

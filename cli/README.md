@@ -44,6 +44,8 @@ Open the login URL, sign in with GitHub, and paste the token into the CLI. The s
 
 Use a browser import map with your esm.sh imports. Link directly to JavaScript, TypeScript, JSX, TSX, Vue, Svelte and CSS files. A stylesheet containing `@import "tailwindcss";` enables Tailwind. Each account can create 100 websites. Each release can contain 100 files totaling up to 50 MiB before compression. Hidden files, `node_modules`, and symbolic links are skipped.
 
+Open `/?version=1` on your website to view its first deployment. The regular URL always serves the latest deployment.
+
 A file named `about.html` serves `/about`. Add a `404.html` for missing pages or put only `@index.html` in it to serve the SPA entry point.
 
 ### Usage

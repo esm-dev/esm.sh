@@ -109,7 +109,10 @@ func TestWebsiteDBBackup(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer restored.close()
-		if record, err := restored.get(id); err != nil || record != (websiteRecord{42, 2}) {
+		if record, err := restored.get(id, 0); err != nil || record != (websiteRecord{42, 2}) {
+			t.Fatal(record, err)
+		}
+		if record, err := restored.get(id, 1); err != nil || record != (websiteRecord{42, 1}) {
 			t.Fatal(record, err)
 		}
 	})
@@ -169,7 +172,7 @@ func TestWebsiteDBMigrationAndRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.close()
-	if record, err := db.get(id); err != nil || record != (websiteRecord{42, 2}) {
+	if record, err := db.get(id, 0); err != nil || record != (websiteRecord{42, 2}) {
 		t.Fatal(record, err)
 	}
 	router := websiteRouter(objects, db, logger, http.NotFoundHandler())
@@ -177,13 +180,65 @@ func TestWebsiteDBMigrationAndRouting(t *testing.T) {
 		id, path      string
 		status, reads int
 	}{
-		{"unknown-abc123", "/", 404, 0}, {id, "/?version=3", 404, 0}, {id, "/", 200, 1}, {id, "/", 200, 1}, {id, "/?version=2", 200, 1},
+		{"unknown-abc123", "/", 404, 0}, {id, "/?version=1", 404, 0}, {id, "/?version=3", 404, 0},
+		{id, "/", 200, 1}, {id, "/", 200, 1}, {id, "/?version=2", 200, 1},
 	} {
 		req := httptest.NewRequest("GET", "http://"+tc.id+"."+config.WebsiteHost+tc.path, nil)
 		res := httptest.NewRecorder()
 		router.ServeHTTP(res, req)
 		if res.Code != tc.status || objects.reads != tc.reads {
 			t.Fatalf("%s: %d, %d reads, %s", req.URL, res.Code, objects.reads, res.Body)
+		}
+	}
+}
+
+func TestWebsiteDBUpgradeVersionHistory(t *testing.T) {
+	store, _, logger := newPurgeTestEnv(t)
+	dir := t.TempDir()
+	const id = "oak-abc123"
+	db, err := openWebsiteDB(dir, store, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.update(func(tx *bolt.Tx) error {
+		if err := (websiteRecord{42, 3}).save(tx, id); err != nil {
+			return err
+		}
+		return tx.DeleteBucket(websiteVersions)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []int{1, 3, 4} {
+		if err := store.Put(fmt.Sprintf("websites/42/%s/%d.tgz", id, v), strings.NewReader("archive")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for attempt := range 2 {
+		restored, err := openWebsiteDB(t.TempDir(), store, logger)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, version := range []int{1, 3} {
+			if record, err := restored.get(id, version); err != nil || record != (websiteRecord{42, version}) {
+				t.Errorf("version %d: %v, %v", version, record, err)
+			}
+		}
+		for _, version := range []int{2, 4} {
+			if _, err := restored.get(id, version); !errors.Is(err, errWebsiteVersion) {
+				t.Errorf("version %d: %v", version, err)
+			}
+		}
+		if err := restored.close(); err != nil {
+			t.Fatal(err)
+		}
+		if attempt == 0 {
+			if err := store.Delete("websites/42/" + id + "/1.tgz"); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }
@@ -215,7 +270,7 @@ func TestWebsiteDBRecoverPendingBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer copy.close()
-	if record, err := copy.get(id); err != nil || record != (websiteRecord{owner: 27}) {
+	if record, err := copy.get(id, 0); err != nil || record != (websiteRecord{owner: 27}) {
 		t.Fatal(record, err)
 	}
 }
