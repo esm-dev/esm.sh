@@ -101,10 +101,6 @@ func updateImportMap(specifiers []string, all bool, noPrompt bool, noSRI bool, d
 	if err != nil {
 		return
 	}
-	defaultCDN, err := configuredCDNOrigin()
-	if err != nil {
-		return err
-	}
 	var downloadDir string
 	if download {
 		downloadDir = filepath.Dir(indexHtml)
@@ -172,7 +168,6 @@ func updateImportMap(specifiers []string, all bool, noPrompt bool, noSRI bool, d
 				}
 			}
 		}
-		importMap.DefaultCDN = defaultCDN
 		if !addImports(importMap, imports, all, noPrompt, noSRI, downloadDir) {
 			return fmt.Errorf("could not resolve imports")
 		}
@@ -201,7 +196,6 @@ func updateImportMap(specifiers []string, all bool, noPrompt bool, noSRI bool, d
 		return os.WriteFile(indexHtml, buf.Bytes(), fi.Mode())
 	} else {
 		importMap := importmap.Blank()
-		importMap.DefaultCDN = defaultCDN
 		if !addImports(importMap, imports, all, noPrompt, noSRI, downloadDir) {
 			return fmt.Errorf("could not resolve imports")
 		}

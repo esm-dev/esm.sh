@@ -67,11 +67,8 @@ func TestLoginDeployAndPurge(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	for _, command := range []string{"init", "config", "login", "deploy", "deploy", "purge"} {
+	for _, command := range []string{"init", "login", "deploy", "deploy", "purge"} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", command)
-		if command == "config" {
-			cmd.Args = append(cmd.Args, "set", "cdnOrigin", srv.URL)
-		}
 		if command == "purge" {
 			cmd.Args = append(cmd.Args, "@scope/pkg@1.2.3")
 		}
@@ -79,7 +76,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 		if command == "init" {
 			cmd.Dir = dir
 		}
-		cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "ESM_SH_ORIGIN=", "HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+dir, "AppData="+dir)
+		cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "ESM_SH_ORIGIN="+srv.URL, "HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+dir, "AppData="+dir)
 		cmd.Stdin = bytes.NewBufferString("test-session\n")
 		output, err := cmd.CombinedOutput()
 		if err != nil {

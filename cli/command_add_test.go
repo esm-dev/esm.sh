@@ -50,12 +50,6 @@ func TestUpdateImportMapStarter(t *testing.T) {
 
 func TestUpdateImportMapAfterClassicScript(t *testing.T) {
 	t.Chdir(t.TempDir())
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	if err := configCommand([]string{"set", "cdnOrigin", "http://127.0.0.1:1"}, io.Discard); err != nil {
-		t.Fatal(err)
-	}
 	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/cli-test-config" || r.URL.Query().Get("target") != "es2020" {
 			t.Errorf("unexpected metadata URL: %s", r.URL)
