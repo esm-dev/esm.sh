@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,12 +23,12 @@ func TestConfigCommand(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		{"", "{}", false}, {"list", "{}", false},
-		{"set cdnOrigin " + origin + "/", "", false}, {"list", `{"cdn":"` + origin + `"}`, false},
-		{"unset cdn", "", false}, {"list", "{}", false},
+		{"", "", false}, {"list", "", false},
+		{"set cdnOrigin " + origin + "/", "", false}, {"list", "cdn = " + origin + "\n", false},
+		{"unset cdn", "", false}, {"list", "", false},
 		{"set cdn " + origin, "", false}, {"unset cdnOrigin", "", false},
-		{"unset cdn", "", false}, {"", "{}", false},
-		{"set cdn invalid", "", false}, {"list", `{"cdn":"https://esm.sh"}`, false},
+		{"unset cdn", "", false}, {"", "", false},
+		{"set cdn invalid", "", false}, {"list", "cdn = https://esm.sh\n", false},
 		{"set other value", "", true}, {"unset unknown", "", true}, {"unset cdn extra", "", true},
 		{"set cdn", "", true}, {"list extra", "", true},
 	} {
@@ -38,18 +37,15 @@ func TestConfigCommand(t *testing.T) {
 		if (err != nil) != tc.wantErr {
 			t.Fatalf("config %s: %v", tc.args, err)
 		}
-		if tc.want != "" {
-			var compact bytes.Buffer
-			if err := json.Compact(&compact, out.Bytes()); err != nil || compact.String() != tc.want {
-				t.Fatalf("config %s: %s, want %s", tc.args, out.String(), tc.want)
-			}
+		if out.String() != tc.want {
+			t.Fatalf("config %s: got %q, want %q", tc.args, out.String(), tc.want)
 		}
 	}
 	file := filepath.Join(home, ".esm.sh", "config")
-	if err := os.WriteFile(file, []byte(`{"cdnOrigin":"https://old.example","future":true}`), 0600); err != nil {
+	if err := os.WriteFile(file, []byte("cdnOrigin = https://cdn.example\nfuture = true\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := apiOrigin(); got != "https://old.example" || err != nil {
+	if got, err := apiOrigin(); got != "https://cdn.example" || err != nil {
 		t.Fatal(got, err)
 	}
 	t.Setenv("ESM_SH_ORIGIN", origin)
@@ -60,7 +56,7 @@ func TestConfigCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(file)
-	if err != nil || !bytes.Contains(data, []byte(`"future": true`)) || bytes.Contains(data, []byte("cdn")) {
+	if err != nil || string(data) != "future = true\n" {
 		t.Fatalf("unexpected saved config: %s, %v", data, err)
 	}
 	t.Setenv("ESM_SH_ORIGIN", "")
@@ -69,6 +65,49 @@ func TestConfigCommand(t *testing.T) {
 	}
 	if _, err := apiOrigin(); err == nil {
 		t.Fatal("accepted a public HTTP origin for an authenticated command")
+	}
+}
+
+func TestConfigQuotedValues(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := filepath.Join(home, ".esm.sh")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "config")
+	const note = `note = "first line
+second \"quoted\" line = test #2"`
+	input := "# config\r\n" + note + "\n\n\tcdnOrigin= \"https://old.example\" ; local CDN\r\n"
+	if err := os.WriteFile(file, []byte(input), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := configuredCDNOrigin(); err != nil || got != "https://old.example" {
+		t.Fatal(got, err)
+	}
+	if err := configCommand([]string{"set", "cdn", "https://new.example"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	want := "cdn = https://new.example\n" + note + "\n"
+	data, err := os.ReadFile(file)
+	if err != nil || string(data) != want {
+		t.Fatalf("saved config: %q, %v", data, err)
+	}
+	var out bytes.Buffer
+	if err := configCommand([]string{"list"}, &out); err != nil || out.String() != want {
+		t.Fatalf("list: %q, %v", out.String(), err)
+	}
+	for _, invalid := range []string{"cdn", "cdn = \"unfinished\n", "cdn value", `cdn = "value" extra`, `{"cdn":"https://cdn.example"}`} {
+		if err := os.WriteFile(file, []byte(invalid), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := configCommand([]string{"unset", "cdn"}, io.Discard); err == nil {
+			t.Fatalf("accepted %q", invalid)
+		}
+		if data, err := os.ReadFile(file); err != nil || string(data) != invalid {
+			t.Fatalf("changed invalid config: %q, %v", data, err)
+		}
 	}
 }
 
@@ -119,7 +158,7 @@ func TestConfiguredImportOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(filepath.Join(home, ".esm.sh", "config"), []byte("invalid JSON"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, ".esm.sh", "config"), []byte("cdn = \"unfinished"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	source := fmt.Sprintf(`<script type="importmap">{"config":{"cdn":%q},"imports":{}}</script>`, cdn.URL)

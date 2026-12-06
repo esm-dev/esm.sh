@@ -1,18 +1,22 @@
 package cli
 
 import (
+	"bytes"
 	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/esm-dev/esm.sh/internal/importmap"
 	"github.com/gofrs/flock"
@@ -39,6 +43,8 @@ Options:
 `
 
 var originHost = idna.New(idna.MapForLookup(), idna.BidiRule(), idna.VerifyDNSLength(true))
+var configEntry = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9_-]*)[ \t]*=[ \t]*("(?:[^"\\]|\\.)*"|[^"#;\n]*)[ \t]*(?:[#;][^\n]*)?(?:\n|$)`)
+var escapeConfigValue = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\r", `\r`)
 
 func cliHome() (string, error) {
 	home, err := os.UserHomeDir()
@@ -75,8 +81,8 @@ func normalizeOrigin(value string) string {
 	return u.Scheme + "://" + u.Host
 }
 
-func readCLIConfig(dir string) (map[string]json.RawMessage, error) {
-	settings := make(map[string]json.RawMessage)
+func readCLIConfig(dir string) (map[string]string, error) {
+	settings := make(map[string]string)
 	data, err := os.ReadFile(filepath.Join(dir, "config"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return settings, nil
@@ -84,8 +90,28 @@ func readCLIConfig(dir string) (map[string]json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(data, &settings); err != nil || settings == nil {
-		return nil, errors.New("invalid ~/.esm.sh/config")
+	for rest := strings.ReplaceAll(string(data), "\r\n", "\n"); ; {
+		rest = strings.TrimLeft(rest, " \t\r\n")
+		if rest == "" {
+			break
+		}
+		if rest[0] == '#' || rest[0] == ';' {
+			_, rest, _ = strings.Cut(rest, "\n")
+			continue
+		}
+		entry := configEntry.FindStringSubmatch(rest)
+		if entry == nil {
+			return nil, errors.New("invalid ~/.esm.sh/config: expected key = value")
+		}
+		value := strings.TrimSpace(entry[2])
+		if strings.HasPrefix(value, `"`) {
+			value, err = strconv.Unquote(strings.ReplaceAll(value, "\n", `\n`))
+			if err != nil {
+				return nil, fmt.Errorf("invalid ~/.esm.sh/config value for %s: %w", entry[1], err)
+			}
+		}
+		settings[entry[1]] = value
+		rest = rest[len(entry[0]):]
 	}
 	if alias, ok := settings["cdnOrigin"]; ok {
 		if _, ok := settings["cdn"]; !ok {
@@ -94,6 +120,19 @@ func readCLIConfig(dir string) (map[string]json.RawMessage, error) {
 		delete(settings, "cdnOrigin")
 	}
 	return settings, nil
+}
+
+func writeCLIConfig(out io.Writer, settings map[string]string) error {
+	for _, key := range slices.Sorted(maps.Keys(settings)) {
+		value := settings[key]
+		if value == "" || strings.ContainsAny(value, `"\#;`) || strings.IndexFunc(value, unicode.IsSpace) >= 0 {
+			value = `"` + escapeConfigValue.Replace(value) + `"`
+		}
+		if _, err := fmt.Fprintf(out, "%s = %s\n", key, value); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func configuredCDNOrigin() (string, error) {
@@ -105,9 +144,7 @@ func configuredCDNOrigin() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var origin string
-	json.Unmarshal(settings["cdn"], &origin)
-	return cmp.Or(normalizeOrigin(origin), importmap.DefaultCDNOrigin), nil
+	return cmp.Or(normalizeOrigin(settings["cdn"]), importmap.DefaultCDNOrigin), nil
 }
 
 func setImportMapDefaultCDN(im *importmap.ImportMap) error {
@@ -134,9 +171,7 @@ func configCommand(args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		enc := json.NewEncoder(out)
-		enc.SetIndent("", "  ")
-		return enc.Encode(settings)
+		return writeCLIConfig(out, settings)
 	case len(args) == 3 && args[0] == "set", len(args) == 2 && args[0] == "unset":
 		if args[1] != "cdn" && args[1] != "cdnOrigin" {
 			return fmt.Errorf("unknown config key %q", args[1])
@@ -162,15 +197,15 @@ func configCommand(args []string, out io.Writer) error {
 			origin = importmap.DefaultCDNOrigin
 			fmt.Fprintln(os.Stderr, "Invalid CDN origin. Using", origin)
 		}
-		settings["cdn"], _ = json.Marshal(origin)
+		settings["cdn"] = origin
 	} else {
 		if _, ok := settings["cdn"]; !ok {
 			return nil
 		}
 		delete(settings, "cdn")
 	}
-	data, err := json.MarshalIndent(settings, "", "  ")
-	if err != nil {
+	var data bytes.Buffer
+	if err := writeCLIConfig(&data, settings); err != nil {
 		return err
 	}
 	root, err := os.OpenRoot(dir)
@@ -178,5 +213,5 @@ func configCommand(args []string, out io.Writer) error {
 		return err
 	}
 	defer root.Close()
-	return replaceFile(root, "config", append(data, '\n'), 0600)
+	return replaceFile(root, "config", data.Bytes(), 0600)
 }
