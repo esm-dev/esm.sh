@@ -30,7 +30,15 @@ npx esm.sh [command]
 
 ### Choose a CDN
 
-For `esm.sh add`, `esm.sh add -D`, and `esm.sh tidy`, set `config.cdn` in the import map in `index.html`. The default is `https://esm.sh`.
+Save a default CDN in `~/.esm.sh/config` with `esm.sh config set cdn <origin>`. The key `cdnOrigin` is an alias for `cdn`. The built-in default is `https://esm.sh`.
+
+```sh
+esm.sh config set cdn https://cdn.example.com
+esm.sh config list
+esm.sh config unset cdn
+```
+
+For `add`, `add -D`, and `tidy`, the import map’s `config.cdn` takes precedence over the saved CDN.
 
 ```html
 <script type="importmap">
@@ -38,7 +46,7 @@ For `esm.sh add`, `esm.sh add -D`, and `esm.sh tidy`, set `config.cdn` in the im
 </script>
 ```
 
-For `login`, `deploy`, and `purge`, set `ESM_SH_ORIGIN` to your server's HTTPS origin or a local HTTP origin such as `http://localhost:8080`.
+For `login`, `deploy`, and `purge`, `ESM_SH_ORIGIN` overrides the saved CDN. These commands require HTTPS or a loopback HTTP origin such as `http://localhost:8080`.
 
 ### Create and deploy a website
 
@@ -86,6 +94,7 @@ Usage: esm.sh [command] [options]
 Commands:
   init [app-name]       Choose a website framework, style, and language
   add [...imports]      Add imports to the "importmap" script in index.html
+  config [subcommand]   Manage CLI settings
   login                 Sign in with GitHub
   serve [directory]     Run a no-build website on localhost
   deploy [directory]    Deploy a no-build website

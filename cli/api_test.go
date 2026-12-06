@@ -3,6 +3,9 @@ package cli
 import "testing"
 
 func TestAPIOrigin(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("ESM_SH_ORIGIN", "")
 	if origin, err := apiOrigin(); err != nil || origin != "https://esm.sh" {
 		t.Fatalf("default API origin: %q, %v", origin, err)
