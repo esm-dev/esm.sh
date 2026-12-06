@@ -18,7 +18,7 @@ import (
 	terminal "golang.org/x/term"
 )
 
-const initUsage = "Usage: esm.sh init [app-name] [--template vanilla|react|vue|svelte] [--style vanilla|tailwindcss]"
+const initUsage = "Usage: esm.sh init [app-name] [--template vanilla|react|preact|vue|svelte] [--style vanilla|tailwindcss] [--typescript]"
 
 //go:embed templates
 var initTemplates embed.FS
@@ -28,6 +28,7 @@ func initCommand(args []string, out io.Writer) error {
 	flags.SetOutput(io.Discard)
 	framework := flags.String("template", "vanilla", "website framework")
 	style := flags.String("style", "vanilla", "stylesheet")
+	typescript := flags.Bool("typescript", false, "generate TypeScript source")
 	var name string
 	for {
 		if err := flags.Parse(args); err != nil {
@@ -51,7 +52,7 @@ func initCommand(args []string, out io.Writer) error {
 	if name == "" {
 		name = "myapp"
 	}
-	frameworks := []string{"vanilla", "react", "vue", "svelte"}
+	frameworks := []string{"vanilla", "react", "preact", "vue", "svelte"}
 	styles := []string{"vanilla", "tailwindcss"}
 	if !slices.Contains(frameworks, *framework) {
 		return fmt.Errorf("unknown template %q (choose %s)", *framework, strings.Join(frameworks, ", "))
@@ -76,6 +77,9 @@ func initCommand(args []string, out io.Writer) error {
 		if !set["style"] {
 			*style = term.Select(raw, "Select a style:", styles)
 		}
+		if !set["typescript"] {
+			*typescript = term.Select(raw, "Select a language:", []string{"JavaScript", "TypeScript"}) == "TypeScript"
+		}
 	}
 
 	dir := "templates/"
@@ -92,15 +96,31 @@ func initCommand(args []string, out io.Writer) error {
 	}
 	defer os.RemoveAll(tmp)
 	project := filepath.Join(tmp, name)
-	if err := os.CopyFS(project, src); err != nil {
-		return err
-	}
-	index, err := fs.ReadFile(src, "index.html")
+	js := strings.NewReplacer(`.tsx"`, `.jsx"`, `.ts"`, `.js"`, ` lang="ts"`, "", ")!", ")")
+	err = fs.WalkDir(src, ".", func(file string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return os.Mkdir(filepath.Join(project, file), 0755)
+		}
+		data, err := fs.ReadFile(src, file)
+		if err != nil {
+			return err
+		}
+		if !*typescript {
+			switch filepath.Ext(file) {
+			case ".ts", ".tsx", ".html", ".vue", ".svelte":
+				file = strings.ReplaceAll(file, ".ts", ".js")
+				data = []byte(js.Replace(string(data)))
+			}
+		}
+		if file == "index.html" {
+			data = bytes.Replace(data, []byte("{{appName}}"), []byte(html.EscapeString(name)), 1)
+		}
+		return os.WriteFile(filepath.Join(project, file), data, 0644)
+	})
 	if err != nil {
-		return err
-	}
-	index = bytes.Replace(index, []byte("{{appName}}"), []byte(html.EscapeString(name)), 1)
-	if err := os.WriteFile(filepath.Join(project, "index.html"), index, 0644); err != nil {
 		return err
 	}
 	if err := os.Rename(project, name); err != nil {

@@ -45,10 +45,10 @@ For `login`, `deploy`, and `purge`, set `ESM_SH_ORIGIN` to your server's HTTPS o
 
 ### Create and deploy a website
 
-Run `esm.sh init` to create `myapp`, or pass a name such as `esm.sh init blog`. In a terminal, choose a framework (vanilla, React, Vue, or Svelte) and a style (plain CSS or Tailwind CSS). Press Enter at both prompts for vanilla with plain CSS. In scripts, omitted options use the same defaults.
+Run `esm.sh init` to create `myapp`, or pass a name such as `esm.sh init blog`. In a terminal, choose a framework (vanilla, React, Preact, Vue, or Svelte), a style (plain CSS or Tailwind CSS), and a language (JavaScript or TypeScript). The defaults are vanilla, plain CSS, and JavaScript. Use `--typescript` for TypeScript or `--typescript=false` for JavaScript to skip the language prompt.
 
 ```sh
-esm.sh init myapp --template react --style tailwindcss
+esm.sh init myapp --template preact --style tailwindcss --typescript
 cd myapp
 ```
 
@@ -87,7 +87,7 @@ $ esm.sh --help
 Usage: esm.sh [command] [options]
 
 Commands:
-  init [app-name]       Create a website with --template and --style
+  init [app-name]       Choose a website framework, style, and language
   add [...imports]      Add imports to the "importmap" script in index.html
   login                 Sign in with GitHub
   serve [directory]     Run a no-build website on localhost

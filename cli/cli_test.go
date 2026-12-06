@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"flag"
 	"io"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/esm-dev/esm.sh/internal/website"
 )
 
 func TestCommandExitStatus(t *testing.T) {
@@ -84,40 +87,63 @@ func TestInitNamedWebsite(t *testing.T) {
 }
 
 func TestInitTemplates(t *testing.T) {
-	for _, framework := range []string{"vanilla", "react", "vue", "svelte"} {
+	for _, framework := range []string{"vanilla", "react", "preact", "vue", "svelte"} {
 		for _, style := range []string{"vanilla", "tailwindcss"} {
-			t.Run(framework+"/"+style, func(t *testing.T) {
-				t.Chdir(t.TempDir())
-				args := []string{"--template=" + framework, "myapp", "--style", style}
-				if framework == "vanilla" && style == "vanilla" {
-					args = nil
-				}
-				if err := initCommand(args, io.Discard); err != nil {
-					t.Fatal(err)
-				}
-				index, err := os.ReadFile("myapp/index.html")
-				if err != nil {
-					t.Fatal(err)
-				}
-				entry, css := "app/main.ts", "app/app.css"
-				if framework == "react" {
-					entry += "x"
-				}
-				if style == "tailwindcss" {
-					css = "tailwind.css"
-					if framework == "vanilla" {
-						entry = "main.ts"
+			for _, lang := range []string{"js", "ts"} {
+				t.Run(framework+"/"+style+"/"+lang, func(t *testing.T) {
+					t.Chdir(t.TempDir())
+					args := []string{"--template=" + framework, "myapp", "--style", style}
+					if lang == "ts" {
+						args = append(args, "--typescript")
+					} else if framework == "vanilla" && style == "vanilla" {
+						args = nil
 					}
-				}
-				for _, file := range []string{entry, css, "assets/favicon.svg"} {
-					if _, err := os.Stat(filepath.Join("myapp", file)); err != nil || !bytes.Contains(index, []byte("./"+file)) {
-						t.Errorf("missing starter file or HTML reference %q: %v", file, err)
+					if err := initCommand(args, io.Discard); err != nil {
+						t.Fatal(err)
 					}
-				}
-				if framework != "vanilla" && !bytes.Contains(index, []byte("https://esm.sh/"+framework+"@")) {
-					t.Errorf("missing %s import", framework)
-				}
-			})
+					index, err := os.ReadFile("myapp/index.html")
+					if err != nil {
+						t.Fatal(err)
+					}
+					entry, css := "app/main."+lang, "app/app.css"
+					if framework == "react" || framework == "preact" {
+						entry += "x"
+					}
+					if style == "tailwindcss" {
+						css = "tailwind.css"
+						if framework == "vanilla" {
+							entry = "main." + lang
+						}
+					}
+					for _, file := range []string{entry, css, "assets/favicon.svg"} {
+						if _, err := os.Stat(filepath.Join("myapp", file)); err != nil || !bytes.Contains(index, []byte("./"+file)) {
+							t.Errorf("missing starter file or HTML reference %q: %v", file, err)
+						}
+					}
+					if framework != "vanilla" && !bytes.Contains(index, []byte("https://esm.sh/"+framework+"@")) {
+						t.Errorf("missing %s import", framework)
+					}
+					if framework == "vue" || framework == "svelte" {
+						app, err := os.ReadFile("myapp/app/App." + framework)
+						if err != nil || bytes.Contains(app, []byte(`lang="ts"`)) != (lang == "ts") {
+							t.Errorf("unexpected %s component language: %v", framework, err)
+						}
+						if lang == "js" {
+							w := httptest.NewRecorder()
+							website.ServeFiles(w, httptest.NewRequest("GET", "/?version=1", nil), map[string][]byte{"index.html": index}, 1, true, "", nil)
+							if !strings.Contains(w.Body.String(), `"./app/App.`+framework+`?version=1"`) {
+								t.Errorf("saved website does not pin its %s component", framework)
+							}
+						}
+					}
+					if framework == "react" || framework == "preact" {
+						main, err := os.ReadFile(filepath.Join("myapp", entry))
+						if err != nil || !bytes.Contains(main, []byte(`"./App.`+lang+`x"`)) {
+							t.Errorf("unexpected %s component import: %v", framework, err)
+						}
+					}
+				})
+			}
 		}
 	}
 }

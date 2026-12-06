@@ -10,7 +10,7 @@ const helpMessage = "\033[30mesm.sh - A no-build tool for modern web development
 Usage: esm.sh [command] [options]
 
 Commands:
-  init [app-name]       Create a website with --template and --style
+  init [app-name]       Choose a website framework, style, and language
   add [...imports]      Add imports to the "importmap" script in index.html
   login                 Sign in with GitHub
   serve [directory]     Run a no-build website on localhost
