@@ -110,7 +110,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			}
 			filename := filepath.Join(dir, ".esm.sh", "authInfo")
 			data, err := os.ReadFile(filename)
-			if err != nil || string(data) != srv.URL+":test-session\n" {
+			if err != nil || string(data) != "["+srv.URL+"]test-session\n" {
 				t.Fatal("login did not save the token in ~/.esm.sh/authInfo", err)
 			}
 			if info, err := os.Stat(filename); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
@@ -186,11 +186,11 @@ func TestAuthInfoJSONMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := filepath.Join(dir, "authInfo")
-	if err := os.WriteFile(file, []byte(`{"https://cdn.example":"one","https://cdn.example:8443":"two","http://[::1]:8080":"three"}`), 0600); err != nil {
+	if err := os.WriteFile(file, []byte(`{"https://cdn.example":"one","https://cdn.example:8443":"two","http://[::1]:8080":"three:part]end"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ origin, token string }{
-		{"https://cdn.example", "one"}, {"https://cdn.example:8443", "two"}, {"http://[::1]:8080", "three"},
+		{"https://cdn.example", "one"}, {"https://cdn.example:8443", "two"}, {"http://[::1]:8080", "three:part]end"},
 	} {
 		if got, err := authToken(tc.origin, ""); got != tc.token || err != nil {
 			t.Fatal("could not retrieve the token for", tc.origin, err)
@@ -200,7 +200,7 @@ func TestAuthInfoJSONMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(file)
-	if err != nil || string(data) != "http://[::1]:8080:three\nhttps://cdn.example:one\nhttps://cdn.example:8443:updated\n" {
+	if err != nil || string(data) != "[http://[::1]:8080]three:part]end\n[https://cdn.example]one\n[https://cdn.example:8443]updated\n" {
 		t.Fatal("unexpected token records after migration and update", err)
 	}
 }

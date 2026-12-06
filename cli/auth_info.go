@@ -39,12 +39,16 @@ func authToken(origin, newToken string) (string, error) {
 		}
 	} else {
 		for line := range strings.Lines(string(data)) {
-			line = strings.TrimRight(line, "\r\n")
-			i := strings.LastIndexByte(line, ':')
-			if i <= 0 || i == len(line)-1 || normalizeOrigin(line[:i]) != line[:i] {
+			record, ok := strings.CutPrefix(strings.TrimRight(line, "\r\n"), "[")
+			key, token, _ := strings.Cut(record, "]")
+			if strings.Contains(key, "[") {
+				port, rest, _ := strings.Cut(token, "]")
+				key, token = key+"]"+port, rest
+			}
+			if !ok || key == "" || normalizeOrigin(key) != key || token == "" || strings.ContainsRune(token, '\r') {
 				return "", errors.New("invalid ~/.esm.sh/authInfo")
 			}
-			tokens[line[:i]] = line[i+1:]
+			tokens[key] = token
 		}
 	}
 	if newToken == "" {
@@ -71,10 +75,10 @@ func authToken(origin, newToken string) (string, error) {
 	var buf bytes.Buffer
 	for _, key := range slices.Sorted(maps.Keys(tokens)) {
 		token := tokens[key]
-		if key == "" || normalizeOrigin(key) != key || token == "" || strings.ContainsAny(token, ":\r\n") {
+		if key == "" || normalizeOrigin(key) != key || token == "" || strings.ContainsAny(token, "\r\n") {
 			return "", errors.New("invalid origin or token in authInfo")
 		}
-		fmt.Fprintf(&buf, "%s:%s\n", key, token)
+		fmt.Fprintf(&buf, "[%s]%s\n", key, token)
 	}
 	if err := replaceFile(root, "authInfo", buf.Bytes(), 0600); err != nil {
 		return "", err
