@@ -209,7 +209,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 					writeJSONError(w, 400, "require valid json body")
 					return
 				}
-				pathname, err := parsePurgeInput(req.URL)
+				pathname, err := importmap.SpecifierPath(strings.TrimSpace(req.Specifier))
 				if err != nil {
 					writeJSONError(w, 400, err.Error())
 					return

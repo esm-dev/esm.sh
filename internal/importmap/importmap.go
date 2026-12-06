@@ -315,6 +315,25 @@ func (im *ImportMap) FetchImportMeta(imp Import) (meta ImportMeta, err error) {
 	return fetchImportMeta(im.CDNOrigin(), imp, im.target())
 }
 
+func SpecifierPath(specifier string) (string, error) {
+	if specifier == "" {
+		return "", fmt.Errorf("specifier is required")
+	}
+	if strings.Contains(specifier, "://") || strings.HasPrefix(specifier, "esm.sh/") || strings.HasPrefix(specifier, ".") || strings.ContainsAny(specifier, "?#\\") {
+		return "", fmt.Errorf("expected a package specifier")
+	}
+	imp, err := ParseSpecifier(specifier)
+	if err != nil {
+		return "", err
+	}
+	if imp.Github || imp.Jsr {
+		_, specifier, _ = strings.Cut(specifier, ":")
+	} else {
+		specifier = strings.TrimPrefix(specifier, "npm:")
+	}
+	return "/" + imp.RegistryPrefix() + specifier, nil
+}
+
 // AddImportFromSpecifier adds an import from a specifier to the import map.
 func (im *ImportMap) AddImportFromSpecifier(specifier string, noSRI bool) (warnings []string, errors []error) {
 	imp, err := im.ParseImport(specifier)

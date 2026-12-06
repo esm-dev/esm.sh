@@ -486,6 +486,23 @@ func TestAddImportConflictsInOneCall(t *testing.T) {
 	}
 }
 
+func TestSpecifierPath(t *testing.T) {
+	for specifier, want := range map[string]string{
+		"react@19": "/react@19", "@scope/pkg@1.2.3": "/@scope/pkg@1.2.3",
+		"react/jsx-runtime": "/react/jsx-runtime", "npm:react": "/react",
+		"gh:owner/repo@main": "/gh/owner/repo@main", "jsr:@std/path": "/jsr/@std/path",
+	} {
+		if got, err := SpecifierPath(specifier); err != nil || got != want {
+			t.Errorf("SpecifierPath(%q) = %q, %v; want %q", specifier, got, err, want)
+		}
+	}
+	for _, input := range []string{"", "https://esm.sh/react", "//cdn.example/react", "esm.sh/react", "/react", "../react"} {
+		if _, err := SpecifierPath(input); err == nil {
+			t.Errorf("accepted %q", input)
+		}
+	}
+}
+
 func TestParseSpecifier(t *testing.T) {
 	for specifier, want := range map[string]Import{
 		"npm:react@^18":         {Name: "react", Version: "^18"},

@@ -20,38 +20,6 @@ import (
 	"github.com/ije/gox/log"
 )
 
-func TestParsePurgeInput(t *testing.T) {
-	tests := []struct {
-		input    string
-		expected string
-	}{
-		{"react", "/react"},
-		{"react@19.0.0", "/react@19.0.0"},
-		{"react@19.0.0/es2022/react.mjs", "/react@19.0.0/es2022/react.mjs"},
-		{"https://esm.sh/react@19.0.0", "/react@19.0.0"},
-		{"https://esm.sh/react@19.0.0/es2022/react.mjs?dev", "/react@19.0.0/es2022/react.mjs"},
-		{"esm.sh/@scope/pkg@1.0.0", "/@scope/pkg@1.0.0"},
-		{"@scope/pkg", "/@scope/pkg"},
-		{"gh/user/repo@main", "/gh/user/repo@main"},
-		{"https://esm.sh/gh/user/repo@abc1234", "/gh/user/repo@abc1234"},
-		{"/*react@1.0.0", "/react@1.0.0"},
-	}
-	for _, test := range tests {
-		t.Run(test.input, func(t *testing.T) {
-			got, err := parsePurgeInput(test.input)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != test.expected {
-				t.Fatalf("parsePurgeInput(%q) = %q, want %q", test.input, got, test.expected)
-			}
-		})
-	}
-	if _, err := parsePurgeInput(""); err == nil {
-		t.Fatal("expected an error for empty input")
-	}
-}
-
 const testNpmRegistry = "https://registry.npmjs.org/"
 
 func newTestNpmRC() *NpmRC {
@@ -822,10 +790,23 @@ func TestPurgeRouteRegressions(t *testing.T) {
 	}
 	t.Cleanup(func() { deleteCacheItemsWithPrefix("purge-rate:") })
 
+	t.Run("specifier", func(t *testing.T) {
+		for _, body := range []string{`{}`, `{"url":"https://esm.sh/react"}`, `{"specifier":"https://esm.sh/react"}`} {
+			if res := post(body, token(45)); res.Code != 400 {
+				t.Fatalf("%s: HTTP %d", body, res.Code)
+			}
+		}
+		for _, specifier := range []string{"purge-missing", "purge-missing@1", "purge-missing@1.0.0"} {
+			if res := post(`{"specifier":"`+specifier+`"}`, token(45)); res.Code != 200 {
+				t.Fatalf("%s: HTTP %d: %s", specifier, res.Code, res.Body.String())
+			}
+		}
+	})
+
 	t.Run("authentication", func(t *testing.T) {
 		expired := signGithubSession(&githubSession{ID: 42, Login: "octocat", ExpiresAt: time.Now().Unix()})
 		for _, bearer := range []string{"", "invalid", expired} {
-			if res := post(`{"url":"purge-missing"}`, bearer); res.Code != 401 {
+			if res := post(`{"specifier":"purge-missing"}`, bearer); res.Code != 401 {
 				t.Fatal("expected authentication error", res.Code)
 			}
 		}
@@ -833,12 +814,12 @@ func TestPurgeRouteRegressions(t *testing.T) {
 		secret := cfg.GithubClientSecret
 		cfg.GithubClientSecret = ""
 		defer func() { cfg.GithubClientSecret = secret }()
-		if res := post(`{"url":"purge-missing"}`, valid); res.Code != 503 {
+		if res := post(`{"specifier":"purge-missing"}`, valid); res.Code != 503 {
 			t.Fatal("expected authentication to fail without OAuth configuration", res.Code)
 		}
 		cfg.PurgeDisabled = true
 		defer func() { cfg.PurgeDisabled = false }()
-		if res := post(`{"url":"purge-missing"}`, valid); res.Code != 403 {
+		if res := post(`{"specifier":"purge-missing"}`, valid); res.Code != 403 {
 			t.Fatal("expected disabled purge", res.Code)
 		}
 	})
@@ -863,7 +844,7 @@ func TestPurgeRouteRegressions(t *testing.T) {
 			deleteCacheItem(key)
 			deleteCacheItemsWithPrefix("npm:purge-missing@")
 		})
-		res := post(`{"url":"purge-missing"}`, token(42))
+		res := post(`{"specifier":"purge-missing"}`, token(42))
 		if res.Code != 200 {
 			t.Fatalf("HTTP %d: %s", res.Code, res.Body.String())
 		}
@@ -878,7 +859,7 @@ func TestPurgeRouteRegressions(t *testing.T) {
 
 	t.Run("per-account quota", func(t *testing.T) {
 		for i := range 6 {
-			res := post(`{"url":"purge-missing"}`, token(43))
+			res := post(`{"specifier":"purge-missing"}`, token(43))
 			want := 200
 			if i == 5 {
 				want = 429
@@ -887,7 +868,7 @@ func TestPurgeRouteRegressions(t *testing.T) {
 				t.Fatalf("request %d: HTTP %d, want %d", i+1, res.Code, want)
 			}
 		}
-		if res := post(`{"url":"purge-missing"}`, token(44)); res.Code != 200 {
+		if res := post(`{"specifier":"purge-missing"}`, token(44)); res.Code != 200 {
 			t.Fatal("expected an independent account quota", res.Code)
 		}
 	})
