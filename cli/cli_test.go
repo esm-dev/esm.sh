@@ -29,6 +29,7 @@ func TestCommandExitStatus(t *testing.T) {
 	}{
 		{args: []string{"init", "--help"}},
 		{args: []string{"init", "one", "two"}, err: initUsage},
+		{args: []string{"init", ""}, err: "expected an app name"},
 		{args: []string{"init", "--template", "unknown"}, err: "unknown template"},
 		{args: []string{"init", "--style", "unknown"}, err: "unknown style"},
 		{args: []string{"add", "--no-prompt", "invalid package"}, err: "Failed to add imports"},

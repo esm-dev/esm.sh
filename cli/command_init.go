@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"embed"
 	"errors"
@@ -29,7 +30,8 @@ func initCommand(args []string, out io.Writer) error {
 	framework := flags.String("template", "vanilla", "website framework")
 	style := flags.String("style", "vanilla", "stylesheet")
 	typescript := flags.Bool("typescript", false, "generate TypeScript source")
-	var name string
+	name := "myapp"
+	hasName := false
 	for {
 		if err := flags.Parse(args); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
@@ -41,16 +43,11 @@ func initCommand(args []string, out io.Writer) error {
 		if flags.NArg() == 0 {
 			break
 		}
-		if name != "" {
+		if hasName {
 			return errors.New(initUsage)
 		}
 		name, args = flags.Arg(0), flags.Args()[1:]
-		if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." || strings.HasPrefix(name, "-") {
-			return fmt.Errorf("expected an app name, got %q", name)
-		}
-	}
-	if name == "" {
-		name = "myapp"
+		hasName = true
 	}
 	frameworks := []string{"vanilla", "react", "preact", "vue", "svelte"}
 	styles := []string{"vanilla", "tailwindcss"}
@@ -63,12 +60,27 @@ func initCommand(args []string, out io.Writer) error {
 	if !slices.Contains(styles, *style) {
 		return fmt.Errorf("unknown style %q (choose %s)", *style, strings.Join(styles, ", "))
 	}
+	raw := newTermRaw()
+	interactive := raw.isTTY() && out == os.Stdout && terminal.IsTerminal(int(os.Stdout.Fd()))
+	if interactive && !hasName {
+		fmt.Fprintf(out, "App name (%s): ", name)
+		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil {
+			return err
+		}
+		if input := strings.TrimRight(line, "\r\n"); input != "" {
+			name = input
+		}
+	}
+	if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." || strings.HasPrefix(name, "-") {
+		return fmt.Errorf("expected an app name, got %q", name)
+	}
 	if _, err := os.Lstat(name); err == nil {
 		return &os.PathError{Op: "mkdir", Path: name, Err: fs.ErrExist}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if raw := newTermRaw(); raw.isTTY() && out == os.Stdout && terminal.IsTerminal(int(os.Stdout.Fd())) {
+	if interactive {
 		set := map[string]bool{}
 		flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 		if !set["template"] {
