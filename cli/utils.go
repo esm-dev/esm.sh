@@ -11,7 +11,7 @@ import (
 	"golang.org/x/term"
 )
 
-// termRaw implements the `term.Raw“ interface of github.com/ije/gox
+// termRaw implements term.Raw.
 type termRaw struct {
 	fd int
 }

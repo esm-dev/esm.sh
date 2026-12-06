@@ -172,9 +172,9 @@ ADD --chown=esm:esm ./config.json /etc/esmd/config.json
 CMD ["esmd", "--config", "/etc/esmd/config.json"]
 ```
 
-## Deploy with CloudFlare CDN
+## Deploy with Cloudflare CDN
 
-To deploy the server with CloudFlare CDN, create the following cache rules in the CloudFlare dashboard (see [link](https://developers.cloudflare.com/cache/how-to/cache-rules/create-dashboard/)). Set rules 1–4 to **"Eligible for cache"**, and the purge endpoint rule to **"Bypass cache"**:
+To deploy the server with Cloudflare CDN, create the following cache rules in the Cloudflare dashboard (see [link](https://developers.cloudflare.com/cache/how-to/cache-rules/create-dashboard/)). Set rules 1–4 to **"Eligible for cache"**, and the purge endpoint rule to **"Bypass cache"**:
 
 For rules 1–4, set **"Do not serve stale content while updating"** to **Off**.
 
