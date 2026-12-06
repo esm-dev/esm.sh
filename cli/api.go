@@ -79,7 +79,9 @@ func (api apiClient) request(method, command string, body io.Reader, contentType
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+api.token)
+	if api.token != "" {
+		req.Header.Set("Authorization", "Bearer "+api.token)
+	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}

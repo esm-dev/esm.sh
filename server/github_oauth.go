@@ -12,8 +12,10 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/ije/gox/log"
 )
 
@@ -26,7 +28,15 @@ var (
 	githubOAuthAuthorizeURL = "https://github.com/login/oauth/authorize"
 	githubOAuthTokenURL     = "https://github.com/login/oauth/access_token"
 	githubUserAPIURL        = "https://api.github.com/user"
+	cliLogins               = expirable.NewLRU[string, *cliLogin](1024, nil, 10*time.Minute)
 )
+
+type cliLogin struct {
+	secret  string
+	mu      sync.Mutex
+	done    bool
+	session *githubSession
+}
 
 type githubSession struct {
 	ID        int64  `json:"id"`
@@ -92,8 +102,50 @@ func requireGithubLogin(w http.ResponseWriter, r *http.Request) *githubSession {
 	return nil
 }
 
+func cliLoginToken(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !githubOAuthEnabled() {
+		writeJSONError(w, http.StatusServiceUnavailable, "GitHub OAuth is not configured")
+		return
+	}
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		id, secret := rand.Text(), rand.Text()
+		cliLogins.Add(id, &cliLogin{secret: secret})
+		writeJSON(w, http.StatusCreated, map[string]string{"id": id, "secret": secret})
+		return
+	}
+	attempt, ok := cliLogins.Get(id)
+	if !ok {
+		writeJSONError(w, http.StatusGone, "login expired, run esm.sh login again")
+		return
+	}
+	secret, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !bearer || !hmac.Equal([]byte(secret), []byte(attempt.secret)) {
+		writeJSONError(w, http.StatusUnauthorized, "invalid login secret")
+		return
+	}
+	attempt.mu.Lock()
+	defer attempt.mu.Unlock()
+	if !attempt.done {
+		writeJSON(w, http.StatusOK, map[string]bool{"pending": true})
+		return
+	}
+	if !cliLogins.Remove(id) {
+		writeJSONError(w, http.StatusGone, "login already collected")
+		return
+	}
+	if attempt.session == nil {
+		writeJSONError(w, http.StatusForbidden, "GitHub sign-in was not completed")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"login": attempt.session.Login, "token": signGithubSession(attempt.session)})
+}
+
 func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger) {
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "same-origin")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
 	if r.Header.Get("Authorization") != "" {
 		if session := requireGithubLogin(w, r); session != nil {
 			writeJSON(w, http.StatusOK, session)
@@ -110,6 +162,24 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger
 	query := r.URL.Query()
 	if !query.Has("state") && !query.Has("code") && !query.Has("error") {
 		cookie.Value, cookie.MaxAge = rand.Text(), 600
+		if query.Has("cli") {
+			id := query.Get("cli")
+			if _, ok := cliLogins.Peek(id); !ok {
+				writeStatus(w, http.StatusGone, "Login expired. Run esm.sh login again.")
+				return
+			}
+			if r.Method != http.MethodPost {
+				w.Header().Set("Content-Type", ctHTML)
+				fmt.Fprintf(w, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in to the esm.sh CLI</title><h1>Sign in to the esm.sh CLI</h1>
+<p>Continue only if your terminal shows <strong>%s</strong>.</p>
+<p>This lets the CLI deploy websites and purge packages with your GitHub account.</p>
+<form method="post"><button>Continue with GitHub</button></form></html>`, id[:8])
+				return
+			}
+			cookie.Value += "." + id
+			cookie.Name += "_" + id
+		}
 		http.SetCookie(w, cookie)
 		params := url.Values{
 			"client_id":    {config.GithubClientID},
@@ -120,13 +190,33 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger
 		http.Redirect(w, r, githubOAuthAuthorizeURL+"?"+params.Encode(), http.StatusFound)
 		return
 	}
-	state, err := r.Cookie(githubStateCookie)
-	if err != nil || state.Value == "" || state.Value != query.Get("state") {
+	state := query.Get("state")
+	_, id, cli := strings.Cut(state, ".")
+	if cli {
+		cookie.Name += "_" + id
+	}
+	stored, err := r.Cookie(cookie.Name)
+	if err != nil || state == "" || stored.Value != state {
 		writeStatus(w, http.StatusBadRequest, "invalid OAuth state")
 		return
 	}
 	cookie.MaxAge = -1
 	http.SetCookie(w, cookie)
+	var attempt *cliLogin
+	if cli {
+		attempt, _ = cliLogins.Get(id)
+		if attempt == nil {
+			writeStatus(w, http.StatusGone, "Login expired. Run esm.sh login again.")
+			return
+		}
+		attempt.mu.Lock()
+		defer attempt.mu.Unlock()
+		if attempt.done {
+			writeStatus(w, http.StatusConflict, "Login already completed.")
+			return
+		}
+		attempt.done = true
+	}
 	if query.Has("error") || query.Get("code") == "" {
 		writeStatus(w, http.StatusBadRequest, "GitHub sign-in was not completed")
 		return
@@ -138,9 +228,13 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger
 		return
 	}
 	session.ExpiresAt = time.Now().Add(cliTokenTTL).Unix()
+	if attempt != nil {
+		attempt.session = session
+		writeStatus(w, http.StatusOK, "Signed in as "+session.Login+". You can close this page and return to the CLI.")
+		return
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
-	fmt.Fprintln(w, "Paste this session token into esm.sh login:")
+	fmt.Fprintln(w, "Your esm.sh session token")
 	fmt.Fprintln(w, signGithubSession(session))
 }
 

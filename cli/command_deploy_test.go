@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/esm-dev/esm.sh/internal/website"
@@ -21,20 +22,36 @@ import (
 func TestLoginDeployAndPurge(t *testing.T) {
 	dir := t.TempDir()
 	site := filepath.Join(dir, "myapp")
-	version := 0
-	reservations := 0
+	var version, reservations, polls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/auth/cli" {
+			if r.Method != http.MethodPost {
+				t.Errorf("login method %s", r.Method)
+			}
+			if !r.URL.Query().Has("id") {
+				if r.Header.Get("Authorization") != "" {
+					t.Error("unexpected credentials on login start")
+				}
+				w.WriteHeader(http.StatusCreated)
+				io.WriteString(w, `{"id":"abcd2345xyz","secret":"poll-secret"}`)
+				return
+			}
+			if r.URL.Query().Get("id") != "abcd2345xyz" || r.Header.Get("Authorization") != "Bearer poll-secret" {
+				t.Error("incorrect login credentials")
+			}
+			if polls.Add(1) == 1 {
+				io.WriteString(w, `{"pending":true}`)
+				return
+			}
+			io.WriteString(w, `{"login":"test-user","token":"test-session"}`)
+			return
+		}
 		if r.Header.Get("Authorization") != "Bearer test-session" {
 			t.Error("missing session")
 			w.WriteHeader(401)
 			return
 		}
 		switch r.URL.Path {
-		case "/auth":
-			if r.Method != http.MethodGet {
-				t.Errorf("login method %s", r.Method)
-			}
-			io.WriteString(w, `{"login":"test-user"}`)
 		case "/purge":
 			var body map[string]string
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body) != 1 || body["url"] != "@scope/pkg@1.2.3" || r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
@@ -43,7 +60,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			io.WriteString(w, `{"package":"@scope/pkg","version":"1.2.3"}`)
 		case "/deploy":
 			if r.ContentLength == 0 {
-				reservations++
+				reservations.Add(1)
 				w.WriteHeader(201)
 				io.WriteString(w, `{"appId":"maple-abc012"}`)
 				return
@@ -58,9 +75,8 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			if id != "maple-abc012" || err != nil {
 				t.Error("missing appid", err)
 			}
-			version++
 			w.WriteHeader(201)
-			json.NewEncoder(w).Encode(map[string]any{"appId": id, "version": version, "url": "https://maple-abc012.example/"})
+			json.NewEncoder(w).Encode(map[string]any{"appId": id, "version": version.Add(1), "url": "https://maple-abc012.example/"})
 		default:
 			t.Error("unexpected request", r.URL)
 			w.WriteHeader(404)
@@ -77,7 +93,6 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			cmd.Dir = dir
 		}
 		cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "ESM_SH_ORIGIN="+srv.URL, "HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+dir, "AppData="+dir)
-		cmd.Stdin = bytes.NewBufferString("test-session\n")
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: %s %v", command, output, err)
@@ -88,8 +103,11 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			}
 		}
 		if command == "login" {
-			if !bytes.Contains(output, []byte(srv.URL+"/auth ")) {
-				t.Fatal("missing sign-in URL", string(output))
+			if !bytes.Contains(output, []byte(srv.URL+"/auth?cli=abcd2345xyz")) || !bytes.Contains(output, []byte("Signed in as test-user")) {
+				t.Fatal("missing sign-in URL or confirmation", string(output))
+			}
+			if bytes.Contains(output, []byte("poll-secret")) || bytes.Contains(output, []byte("test-session")) {
+				t.Fatal("login printed credentials")
 			}
 			filename := filepath.Join(dir, ".esm.sh", "authInfo")
 			data, err := os.ReadFile(filename)
@@ -104,12 +122,12 @@ func TestLoginDeployAndPurge(t *testing.T) {
 		if command == "purge" && !bytes.Contains(output, []byte("Purged @scope/pkg@1.2.3")) {
 			t.Fatal(string(output))
 		}
-		if command == "deploy" && !bytes.Contains(output, []byte(fmt.Sprintf("version %d", version))) {
+		if command == "deploy" && !bytes.Contains(output, []byte(fmt.Sprintf("version %d", version.Load()))) {
 			t.Fatal(string(output))
 		}
 	}
-	if reservations != 1 || version != 2 {
-		t.Fatal(reservations, version)
+	if reservations.Load() != 1 || version.Load() != 2 {
+		t.Fatal(reservations.Load(), version.Load())
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", "purge", "@scope/pkg@1.2.3")
 	cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "HOME="+dir, "USERPROFILE="+dir, "ESM_SH_ORIGIN=http://cdn.example")

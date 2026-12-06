@@ -1,17 +1,12 @@
 package cli
 
 import (
-	"bufio"
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"os"
+	"net/url"
 	"strings"
-
-	"golang.org/x/term"
+	"time"
 )
 
 const loginHelpMessage = `Sign in with GitHub to deploy websites and purge packages
@@ -35,33 +30,36 @@ func loginCommand() error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Open %s/auth and sign in with GitHub.\nPaste the session token: ", origin)
-	var token []byte
-	if term.IsTerminal(int(os.Stdin.Fd())) {
-		token, err = term.ReadPassword(int(os.Stdin.Fd()))
-	} else {
-		token, err = bufio.NewReader(io.LimitReader(os.Stdin, 4096)).ReadBytes('\n')
-		if err == io.EOF {
-			err = nil
+	api := apiClient{origin: origin}
+	var attempt struct{ ID, Secret string }
+	if err := api.post("auth/cli", nil, "", http.StatusCreated, &attempt); err != nil {
+		return err
+	}
+	if len(attempt.ID) < 8 || attempt.Secret == "" {
+		return errors.New("invalid login response")
+	}
+	id := url.QueryEscape(attempt.ID)
+	fmt.Printf("Open %s/auth?cli=%s and sign in with GitHub.\nMatch this code in your browser: %s\n", origin, id, attempt.ID[:8])
+	api.token = attempt.Secret
+	for deadline := time.Now().Add(10 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+		var result struct {
+			Pending      bool
+			Login, Token string
 		}
+		if err := api.post("auth/cli?id="+id, nil, "", http.StatusOK, &result); err != nil {
+			return err
+		}
+		if result.Pending {
+			continue
+		}
+		if result.Login == "" || result.Token == "" {
+			return errors.New("invalid login response")
+		}
+		if _, err := authToken(origin, result.Token); err != nil {
+			return err
+		}
+		fmt.Println("Signed in as " + result.Login)
+		return nil
 	}
-	fmt.Println()
-	if err != nil {
-		return err
-	}
-	api := apiClient{origin: origin, token: string(bytes.TrimSpace(token))}
-	res, err := api.request(http.MethodGet, "auth", nil, "")
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	var user struct{ Login string }
-	if res.StatusCode != 200 || json.NewDecoder(res.Body).Decode(&user) != nil || user.Login == "" {
-		return errors.New("invalid or expired login")
-	}
-	if _, err := authToken(origin, api.token); err != nil {
-		return err
-	}
-	fmt.Println("Signed in as " + user.Login)
-	return nil
+	return errors.New("login expired, run esm.sh login again")
 }

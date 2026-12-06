@@ -363,8 +363,8 @@ func TestGithubLogin(t *testing.T) {
 
 	store, _, logger := newPurgeTestEnv(t)
 	handler := esmRouter(store, logger)
-	request := func(path string, cookie *http.Cookie, auth string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodGet, "https://esm.sh"+path, nil)
+	request := func(method, path string, cookie *http.Cookie, auth string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://esm.sh"+path, nil)
 		if cookie != nil {
 			r.AddCookie(cookie)
 		}
@@ -378,7 +378,7 @@ func TestGithubLogin(t *testing.T) {
 		}
 		return res
 	}
-	start := request("/auth", nil, "")
+	start := request("GET", "/auth", nil, "")
 	redirect, err := start.Result().Location()
 	if err != nil || start.Code != 302 || !strings.HasPrefix(redirect.String(), githubOAuthAuthorizeURL+"?") || redirect.Query().Get("redirect_uri") != "https://esm.sh/auth" {
 		t.Fatalf("invalid OAuth redirect: %v", redirect)
@@ -391,15 +391,15 @@ func TestGithubLogin(t *testing.T) {
 	if state == "" || state != cookies[0].Value {
 		t.Fatal("missing OAuth state")
 	}
-	if res := request("/auth?code=abc&state=wrong", cookies[0], ""); res.Code != 400 {
+	if res := request("GET", "/auth?code=abc&state=wrong", cookies[0], ""); res.Code != 400 {
 		t.Fatal("expected an invalid state error", res.Code)
 	}
-	if res := request("/auth?error=access_denied&state="+state, cookies[0], ""); res.Code != 400 {
+	if res := request("GET", "/auth?error=access_denied&state="+state, cookies[0], ""); res.Code != 400 {
 		t.Fatal("expected an OAuth denial", res.Code)
 	}
 	const lifetime = 30 * 24 * time.Hour
 	earliestExpiry := time.Now().Add(lifetime).Unix()
-	res := request("/auth?code=abc&state="+state, cookies[0], "")
+	res := request("GET", "/auth?code=abc&state="+state, cookies[0], "")
 	_, token, _ := strings.Cut(strings.TrimSpace(res.Body.String()), "\n")
 	session := parseGithubSession(token)
 	if res.Code != 200 || session == nil || session.ID != 42 || session.Login != "octocat" {
@@ -411,11 +411,71 @@ func TestGithubLogin(t *testing.T) {
 	if expired := res.Result().Cookies(); len(expired) != 1 || expired[0].Name != githubStateCookie || expired[0].MaxAge != -1 {
 		t.Fatal("expected the OAuth state cookie to be cleared")
 	}
-	if res := request("/auth", nil, "Bearer "+token); res.Code != 200 || !strings.Contains(res.Body.String(), `"login":"octocat"`) {
+	if res := request("GET", "/auth", nil, "Bearer "+token); res.Code != 200 || !strings.Contains(res.Body.String(), `"login":"octocat"`) {
 		t.Fatal("login did not validate the token", res.Code)
 	}
-	if res := request("/auth", nil, "Bearer invalid"); res.Code != 401 || !strings.Contains(res.Body.String(), `"login":"/auth"`) {
+	if res := request("GET", "/auth", nil, "Bearer invalid"); res.Code != 401 || !strings.Contains(res.Body.String(), `"login":"/auth"`) {
 		t.Fatal("expected an invalid token error with the sign-in URL", res.Code, res.Body)
+	}
+
+	for _, callback := range []string{"code=abc", "error=access_denied"} {
+		t.Run(callback, func(t *testing.T) {
+			start := request("POST", "/auth/cli", nil, "")
+			var attempt struct{ ID, Secret string }
+			if start.Code != 201 || json.Unmarshal(start.Body.Bytes(), &attempt) != nil || len(attempt.ID) < 8 || attempt.Secret == "" {
+				t.Fatal("failed to start CLI login")
+			}
+			signIn, poll := "/auth?cli="+attempt.ID, "/auth/cli?id="+attempt.ID
+			bearer := "Bearer " + attempt.Secret
+			if res := request("POST", poll, nil, bearer); res.Code != 200 || !strings.Contains(res.Body.String(), `"pending":true`) {
+				t.Fatal("login should be pending")
+			}
+			if res := request("GET", signIn, nil, ""); res.Code != 200 || !strings.Contains(res.Body.String(), attempt.ID[:8]) || strings.Contains(res.Body.String(), attempt.Secret) {
+				t.Fatal("expected browser confirmation with the matching code")
+			}
+			crossSite := httptest.NewRequest("POST", "https://esm.sh"+signIn, nil)
+			crossSite.Header.Set("Origin", "https://other.example")
+			blocked := httptest.NewRecorder()
+			handler.ServeHTTP(blocked, crossSite)
+			if blocked.Code != 403 {
+				t.Fatal("accepted cross-origin login approval")
+			}
+			approved := request("POST", signIn, nil, "")
+			redirect, err := approved.Result().Location()
+			cookies := approved.Result().Cookies()
+			if err != nil || approved.Code != 302 || len(cookies) != 1 || redirect.Query().Get("state") != cookies[0].Value {
+				t.Fatal("missing OAuth redirect or state")
+			}
+			path := "/auth?" + callback + "&state=" + cookies[0].Value
+			if res := request("GET", path, nil, ""); res.Code != 400 {
+				t.Fatal("accepted callback without the browser cookie")
+			}
+			browser := request("GET", path, cookies[0], "")
+			if res := request("POST", poll, nil, "Bearer "+attempt.ID); res.Code != 401 {
+				t.Fatal("accepted the public login ID as a polling secret")
+			}
+			res := request("POST", poll, nil, bearer)
+			if callback == "code=abc" {
+				var result struct{ Login, Token string }
+				if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &result) != nil || result.Login != "octocat" {
+					t.Fatal("failed to collect the CLI login")
+				}
+				if session := parseGithubSession(result.Token); session == nil || session.ID != 42 {
+					t.Fatal("invalid CLI token")
+				}
+				if browser.Code != 200 || !strings.Contains(browser.Body.String(), "Signed in as octocat") || strings.Contains(browser.Body.String(), result.Token) {
+					t.Fatal("invalid browser confirmation")
+				}
+			} else if browser.Code != 400 || res.Code != 403 {
+				t.Fatal("expected the browser and CLI to report the denial")
+			}
+			if res := request("POST", poll, nil, bearer); res.Code != 410 {
+				t.Fatal("collected a login twice")
+			}
+			if res := request("GET", signIn, nil, ""); res.Code != 410 {
+				t.Fatal("reused an expired login link")
+			}
+		})
 	}
 }
 
