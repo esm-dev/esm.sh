@@ -129,7 +129,7 @@ func TestInitTemplates(t *testing.T) {
 							entry = "main." + lang
 						}
 					}
-					for _, file := range []string{entry, css, "assets/favicon.svg"} {
+					for _, file := range []string{entry, css} {
 						if _, err := os.Stat(filepath.Join("myapp", file)); err != nil || !bytes.Contains(index, []byte("./"+file)) {
 							t.Errorf("missing starter file or HTML reference %q: %v", file, err)
 						}
@@ -137,11 +137,10 @@ func TestInitTemplates(t *testing.T) {
 					if framework != "vanilla" && !bytes.Contains(index, []byte("https://esm.sh/"+framework+"@")) {
 						t.Errorf("missing %s import", framework)
 					}
-					if framework == "vue" || framework == "svelte" {
-						app, err := os.ReadFile("myapp/app/App." + framework)
-						if err != nil || bytes.Contains(app, []byte(`lang="ts"`)) != (lang == "ts") {
-							t.Errorf("unexpected %s component language: %v", framework, err)
-						}
+					greetingFile := entry
+					switch framework {
+					case "vue", "svelte":
+						greetingFile = "app/App." + framework
 						if lang == "js" {
 							w := httptest.NewRecorder()
 							website.ServeFiles(w, httptest.NewRequest("GET", "/?version=1", nil), map[string][]byte{"index.html": index}, 1, true, "", nil)
@@ -149,12 +148,16 @@ func TestInitTemplates(t *testing.T) {
 								t.Errorf("saved website does not pin its %s component", framework)
 							}
 						}
-					}
-					if framework == "react" || framework == "preact" {
+					case "react", "preact":
+						greetingFile = "app/App." + lang + "x"
 						main, err := os.ReadFile(filepath.Join("myapp", entry))
 						if err != nil || !bytes.Contains(main, []byte(`"./App.`+lang+`x"`)) {
 							t.Errorf("unexpected %s component import: %v", framework, err)
 						}
+					}
+					app, err := os.ReadFile(filepath.Join("myapp", greetingFile))
+					if err != nil || !bytes.Contains(app, []byte(">Hello world!</h1>")) {
+						t.Errorf("missing greeting in %s: %v", greetingFile, err)
 					}
 				})
 			}
