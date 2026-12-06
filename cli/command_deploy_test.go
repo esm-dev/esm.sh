@@ -49,7 +49,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 				return
 			}
 			files, err := website.ReadArchive(r.Body)
-			if err != nil || len(files) != 1 {
+			if err != nil || files["index.html"] == nil || files["app/main.ts"] == nil || files[".private.json"] != nil {
 				t.Error("unexpected archive", err)
 				w.WriteHeader(400)
 				return

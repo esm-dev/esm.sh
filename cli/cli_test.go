@@ -3,8 +3,10 @@ package cli
 import (
 	"bytes"
 	"flag"
+	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -24,6 +26,8 @@ func TestCommandExitStatus(t *testing.T) {
 	}{
 		{args: []string{"init", "--help"}},
 		{args: []string{"init", "one", "two"}, err: initUsage},
+		{args: []string{"init", "--template", "unknown"}, err: "unknown template"},
+		{args: []string{"init", "--style", "unknown"}, err: "unknown style"},
 		{args: []string{"add", "--no-prompt", "invalid package"}, err: "Failed to add imports"},
 		{args: []string{"tidy"}, err: "index.html not found"},
 		{args: []string{"tidy"}, html: `<script type="importmap">invalid</script>`, err: "invalid importmap script"},
@@ -76,5 +80,44 @@ func TestInitNamedWebsite(t *testing.T) {
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "edited" {
 		t.Fatal("existing site changed", err)
+	}
+}
+
+func TestInitTemplates(t *testing.T) {
+	for _, framework := range []string{"vanilla", "react", "vue", "svelte"} {
+		for _, style := range []string{"vanilla", "tailwindcss"} {
+			t.Run(framework+"/"+style, func(t *testing.T) {
+				t.Chdir(t.TempDir())
+				args := []string{"--template=" + framework, "myapp", "--style", style}
+				if framework == "vanilla" && style == "vanilla" {
+					args = nil
+				}
+				if err := initCommand(args, io.Discard); err != nil {
+					t.Fatal(err)
+				}
+				index, err := os.ReadFile("myapp/index.html")
+				if err != nil {
+					t.Fatal(err)
+				}
+				entry, css := "app/main.ts", "app/app.css"
+				if framework == "react" {
+					entry += "x"
+				}
+				if style == "tailwindcss" {
+					css = "tailwind.css"
+					if framework == "vanilla" {
+						entry = "main.ts"
+					}
+				}
+				for _, file := range []string{entry, css, "assets/favicon.svg"} {
+					if _, err := os.Stat(filepath.Join("myapp", file)); err != nil || !bytes.Contains(index, []byte("./"+file)) {
+						t.Errorf("missing starter file or HTML reference %q: %v", file, err)
+					}
+				}
+				if framework != "vanilla" && !bytes.Contains(index, []byte("https://esm.sh/"+framework+"@")) {
+					t.Errorf("missing %s import", framework)
+				}
+			})
+		}
 	}
 }
