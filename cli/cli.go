@@ -12,6 +12,7 @@ Usage: esm.sh [command] [options]
 Commands:
   init [app-name]       Choose a website framework, style, and language
   add [...imports]      Add imports to the "importmap" script in index.html
+  config [subcommand]   Manage CLI settings
   login                 Sign in with GitHub
   serve [directory]     Run a no-build website on localhost
   deploy [directory]    Deploy a no-build website
@@ -37,6 +38,8 @@ func Run() {
 		Add()
 	case "tidy":
 		Tidy()
+	case "config":
+		err = configCommand(os.Args[2:], os.Stdout)
 	case "login":
 		err = loginCommand()
 	case "serve":

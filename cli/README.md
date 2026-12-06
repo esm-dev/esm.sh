@@ -33,7 +33,15 @@ npx esm.sh [command]
 
 ### Choose a CDN
 
-For `esm.sh add`, `esm.sh add -D`, and `esm.sh tidy`, set `config.cdn` in the import map in `index.html`. The default is `https://esm.sh`.
+Save a default CDN in `~/.esm.sh/config` with `esm.sh config set cdn <origin>`. The key `cdnOrigin` is an alias for `cdn`. The built-in default is `https://esm.sh`.
+
+```sh
+esm.sh config set cdn https://cdn.example.com
+esm.sh config list
+esm.sh config unset cdn
+```
+
+For `add`, `add -D`, and `tidy`, the import map’s `config.cdn` takes precedence over the saved CDN.
 
 ```html
 <script type="importmap">
@@ -41,7 +49,7 @@ For `esm.sh add`, `esm.sh add -D`, and `esm.sh tidy`, set `config.cdn` in the im
 </script>
 ```
 
-For `login`, `deploy`, and `purge`, set `ESM_SH_ORIGIN` to your server's HTTPS origin or a local HTTP origin such as `http://localhost:8080`.
+For `login`, `deploy`, and `purge`, `ESM_SH_ORIGIN` overrides the saved CDN. These commands require HTTPS or a loopback HTTP origin such as `http://localhost:8080`.
 
 ### Create and deploy a website
 
@@ -61,7 +69,7 @@ esm.sh login
 esm.sh deploy
 ```
 
-Open the login URL, check that the code matches your terminal, and continue with GitHub. The CLI automatically saves the token in `~/.esm.sh/authInfo` under the server's origin. The token expires after 30 days. Run `esm.sh login` again to get a new one. On the first deploy the CLI saves the server-issued app ID in `index.html`. Commit this change to publish future versions to the same URL. To deploy a different directory, run `esm.sh deploy ./site`.
+Open the login URL, check that the code matches your terminal, and continue with GitHub. The CLI automatically saves the token in `~/.esm.sh/authInfo` as one `<cdnOrigin>:<token>` line per server. The token expires after 30 days. Run `esm.sh login` again to get a new one. On the first deploy the CLI saves the server-issued app ID in `index.html`. Commit this change to publish future versions to the same URL. To deploy a different directory, run `esm.sh deploy ./site`.
 
 Use a browser import map with your esm.sh imports. Link directly to JavaScript, TypeScript, JSX, TSX, Vue, Svelte and CSS files. A stylesheet containing `@import "tailwindcss";` enables Tailwind. Each account can create 100 websites. Each release can contain 100 files totaling up to 50 MiB before compression. Hidden files, `node_modules`, and symbolic links are skipped.
 
@@ -89,6 +97,7 @@ Usage: esm.sh [command] [options]
 Commands:
   init [app-name]       Choose a website framework, style, and language
   add [...imports]      Add imports to the "importmap" script in index.html
+  config [subcommand]   Manage CLI settings
   login                 Sign in with GitHub
   serve [directory]     Run a no-build website on localhost
   deploy [directory]    Deploy a no-build website

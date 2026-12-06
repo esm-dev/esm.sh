@@ -58,7 +58,7 @@ func TestCommandExitStatus(t *testing.T) {
 
 func TestCommandHelp(t *testing.T) {
 	for command, want := range map[string]string{
-		"init": initHelpMessage, "add": addHelpMessage, "tidy": tidyHelpMessage,
+		"init": initHelpMessage, "add": addHelpMessage, "tidy": tidyHelpMessage, "config": configHelpMessage,
 		"serve": serveHelpMessage, "login": loginHelpMessage, "purge": purgeHelpMessage,
 		"deploy": deployHelpMessage, "version": versionHelpMessage,
 	} {

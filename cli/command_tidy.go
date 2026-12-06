@@ -101,6 +101,9 @@ func tidy(noSRI bool) (err error) {
 					importMap := importmap.Blank()
 					importMap.SetConfig(prevImportMap.Config())
 					importMap.SetIntegrity(prevImportMap.Integrity())
+					if err := setImportMapDefaultCDN(importMap); err != nil {
+						return err
+					}
 					cdn := importMap.CDNOrigin()
 					imports := make([]importmap.Import, 0, prevImportMap.Imports.Len())
 					unmanagedCDN := false

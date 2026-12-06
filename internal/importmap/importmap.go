@@ -2,6 +2,7 @@ package importmap
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -102,12 +103,13 @@ type ImportMapJson struct {
 // ImportMap represents an import maps that follows the import maps specification:
 // https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script/type/importmap
 type ImportMap struct {
-	config    Config
-	Imports   *Imports
-	scopes    map[string]*Imports
-	integrity *Imports
-	baseUrl   *url.URL
-	lock      sync.RWMutex
+	DefaultCDN string
+	config     Config
+	Imports    *Imports
+	scopes     map[string]*Imports
+	integrity  *Imports
+	baseUrl    *url.URL
+	lock       sync.RWMutex
 }
 
 // Blank creates a new import map with empty imports and scopes.
@@ -468,12 +470,16 @@ func (im *ImportMap) addImport(mark *sync.Map, imp ImportMeta, indirect bool, ta
 	return
 }
 
-func (im *ImportMap) CDNOrigin() string {
-	cdn := im.config.CDN
+func (c Config) CDNOrigin() string {
+	cdn := c.CDN
 	if strings.HasPrefix(cdn, "https://") || strings.HasPrefix(cdn, "http://") {
 		return strings.TrimRight(cdn, "/")
 	}
-	return DefaultCDNOrigin
+	return ""
+}
+
+func (im *ImportMap) CDNOrigin() string {
+	return cmp.Or(im.config.CDNOrigin(), im.DefaultCDN, DefaultCDNOrigin)
 }
 
 // [warning] the meta and the module url must use the same target, or the integrity won't match the module
