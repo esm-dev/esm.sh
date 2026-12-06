@@ -78,6 +78,10 @@ func parseGithubSession(value string) *githubSession {
 
 func requireGithubLogin(w http.ResponseWriter, r *http.Request) *githubSession {
 	w.Header().Set("Cache-Control", "no-store")
+	if !githubOAuthEnabled() {
+		writeJSONError(w, http.StatusServiceUnavailable, "GitHub OAuth is not configured")
+		return nil
+	}
 	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 		if session := parseGithubSession(token); session != nil {
 			return session

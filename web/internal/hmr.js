@@ -1,7 +1,7 @@
 const registry = new Map();
 const watchers = new Map();
 const messageQueue = [];
-const keepAliveTimeout = 30_000; // 30s
+const keepAliveTimeout = 30_000;
 const reload = () => location.reload();
 
 /** @type { WebSocket | null } */
@@ -16,7 +16,6 @@ function connect(recoveryMode) {
       const ws = new WebSocket(wsUrl);
       ws.addEventListener("open", callback);
       ws.addEventListener("error", () => {
-        // retry
         ping(callback);
       });
     }, 500);
@@ -50,10 +49,8 @@ function connect(recoveryMode) {
     if (ws !== null) {
       ws = null;
       console.log("[HMR] closed.");
-      // recovery the connection
       connect(true);
     } else {
-      // ping to reload the page
       ping(() => location.reload());
     }
   });
@@ -94,7 +91,6 @@ function watch(id, callback) {
       const callbacks = watchers.get(id);
       const i = callbacks.indexOf(reload);
       if (i >= 0) {
-        // remove the default reload callback
         callbacks.splice(i, 1);
       }
       callbacks.push(callback);

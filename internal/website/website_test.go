@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"fmt"
+	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -48,6 +50,17 @@ func TestAppID(t *testing.T) {
 	for _, src := range []string{`<meta name="appid" content="mine">`, `<meta name="appid" content="maple-abc012"><meta name="appid" content="lake-abc012">`} {
 		if _, _, err := AppID([]byte(src)); err == nil {
 			t.Fatal("accepted invalid appid")
+		}
+	}
+}
+
+func TestServeFilesPaths(t *testing.T) {
+	files := map[string][]byte{"index.html": []byte("home"), "about.html": []byte("about"), "docs/index.html": []byte("docs")}
+	for path, want := range map[string]string{"/": "home", "/about": "about", "/docs": "docs", "/docs/": "docs"} {
+		res := httptest.NewRecorder()
+		ServeFiles(res, httptest.NewRequest("GET", path, nil), files, 0, false, "", nil)
+		if res.Code != 200 || !strings.Contains(res.Body.String(), want) {
+			t.Errorf("%s: %d %s", path, res.Code, res.Body)
 		}
 	}
 }

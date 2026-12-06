@@ -144,8 +144,11 @@ func ServeFiles(w http.ResponseWriter, r *http.Request, files map[string][]byte,
 	}
 	data, ok := files[name]
 	if !ok && path.Ext(name) == "" {
-		name += ".html"
-		data, ok = files[name]
+		if data, ok = files[name+".html"]; ok {
+			name += ".html"
+		} else if data, ok = files[name+"/index.html"]; ok {
+			name += "/index.html"
+		}
 	}
 	status := 200
 	if !ok {

@@ -84,7 +84,7 @@ func TestWebsiteDBBackup(t *testing.T) {
 		}
 		synctest.Wait()
 		time.Sleep(750 * time.Millisecond)
-		if err := db.update(func(tx *bolt.Tx) error { return (websiteRecord{42, 1}).save(tx, id) }); err != nil {
+		if err := db.update(func(tx *bolt.Tx) error { return (websiteRecord{42, 1}).save(tx, id, true) }); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -104,7 +104,7 @@ func TestWebsiteDBBackup(t *testing.T) {
 		if backups.Load() != 2 {
 			t.Fatal("failed backup was not retried")
 		}
-		if err := db.update(func(tx *bolt.Tx) error { return (websiteRecord{42, 2}).save(tx, id) }); err != nil {
+		if err := db.update(func(tx *bolt.Tx) error { return (websiteRecord{42, 2}).save(tx, id, true) }); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(time.Second)
@@ -159,8 +159,10 @@ func TestWebsiteDBMigrationAndRouting(t *testing.T) {
 	store, _, logger := newPurgeTestEnv(t)
 	const id = "oak-abc123"
 	const key = "websites/42/" + id + "/2.tgz"
-	if err := store.Put("websites/apps/"+id, strings.NewReader("42")); err != nil {
-		t.Fatal(err)
+	for name, owner := range map[string]string{id: "42", "Bad_ID": "42", "elm-abc123": "nobody"} {
+		if err := store.Put("websites/apps/"+name, strings.NewReader(owner)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	archive, err := website.Archive(map[string][]byte{"index.html": []byte("hello")})
 	if err != nil {
@@ -192,6 +194,9 @@ func TestWebsiteDBMigrationAndRouting(t *testing.T) {
 	if record, err := db.get(id, 0); err != nil || record != (websiteRecord{42, 2}) {
 		t.Fatal(record, err)
 	}
+	if _, err := db.get("elm-abc123", 0); err != storage.ErrNotFound {
+		t.Fatal(err)
+	}
 	router := websiteRouter(objects, db, logger, http.NotFoundHandler())
 	for _, tc := range []struct {
 		id, path      string
@@ -218,7 +223,7 @@ func TestWebsiteDBUpgradeVersionHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = db.update(func(tx *bolt.Tx) error {
-		if err := (websiteRecord{42, 3}).save(tx, id); err != nil {
+		if err := (websiteRecord{42, 3}).save(tx, id, true); err != nil {
 			return err
 		}
 		return tx.DeleteBucket(websiteVersions)

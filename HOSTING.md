@@ -56,6 +56,8 @@ Set both `githubClientId` and `githubClientSecret`, or `GITHUB_CLIENT_ID` and `G
 
 If you already have an OAuth app for this server, update its callback URL to `/auth` on the public origin. Both CLI commands accept the token issued by `esm.sh login` for 30 days.
 
+The old `purgeAPI.*` keys are still read. Set `PURGE_CACHE=false` or `purgeAPI.enable: false` to turn off `POST /purge`.
+
 #### Cloudflare Cache Purging
 
 Set both `cloudflareZoneId` and `cloudflareApiToken`, or `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN`. Use an API token with [Cache Purge permission](https://developers.cloudflare.com/api/resources/cache/methods/purge/) for the target zone, and set `cdnOrigin` or `CDN_ORIGIN` to the public CDN origin.
@@ -72,7 +74,7 @@ The server keeps website owners, account quotas, and every published deployment 
 
 On a website host, `/?version=1` serves the first release and `/about?version=1` serves its About page. Omit `version` to follow the latest deployment.
 
-For local development, set `ESM_SH_ORIGIN=http://localhost:8080` in the CLI environment. The default `websiteHost` is `local`. Set `websiteHost` to `localhost` to use browser loopback subdomains, or map the generated `<appid>.local` to `127.0.0.1` in local DNS or your hosts file. You can also use `curl --resolve <appid>.local:8080:127.0.0.1 http://<appid>.local:8080/`.
+For local development, set `ESM_SH_ORIGIN=http://localhost:8080` in the CLI environment. The default `websiteHost` is `localhost`, so browsers open `http://<appid>.localhost:8080/` without DNS setup. Only hosts whose subdomain is an app ID are served as websites; other hosts reach the CDN.
 
 ### Deploy API
 

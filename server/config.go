@@ -60,9 +60,17 @@ type Config struct {
 	MinifyRaw           json.RawMessage              `json:"minify"`
 	SourceMapRaw        json.RawMessage              `json:"sourceMap"`
 	CompressRaw         json.RawMessage              `json:"compress"`
-	Minify              bool                         `json:"-"`
-	SourceMap           bool                         `json:"-"`
-	Compress            bool                         `json:"-"`
+	PurgeAPI            struct {
+		EnableRaw          json.RawMessage `json:"enable"`
+		GithubClientID     string          `json:"githubClientId"`
+		GithubClientSecret string          `json:"githubClientSecret"`
+		CloudflareZoneID   string          `json:"cloudflareZoneId"`
+		CloudflareAPIToken string          `json:"cloudflareApiToken"`
+	} `json:"purgeAPI"`
+	PurgeDisabled bool `json:"-"`
+	Minify        bool `json:"-"`
+	SourceMap     bool `json:"-"`
+	Compress      bool `json:"-"`
 }
 
 type NpmRegistryConfig struct {
@@ -311,11 +319,14 @@ func normalizeConfig(config *Config) {
 			}
 		}
 	}
-	config.WebsiteHost = strings.ToLower(strings.TrimSuffix(cmp.Or(config.WebsiteHost, os.Getenv("WEBSITE_HOST"), "local"), "."))
-	config.GithubClientID = cmp.Or(config.GithubClientID, os.Getenv("GITHUB_CLIENT_ID"), os.Getenv("PURGE_GITHUB_CLIENT_ID"))
-	config.GithubClientSecret = cmp.Or(config.GithubClientSecret, os.Getenv("GITHUB_CLIENT_SECRET"), os.Getenv("PURGE_GITHUB_CLIENT_SECRET"))
-	config.CloudflareZoneID = cmp.Or(config.CloudflareZoneID, os.Getenv("CLOUDFLARE_ZONE_ID"), os.Getenv("PURGE_CLOUDFLARE_ZONE_ID"))
-	config.CloudflareAPIToken = cmp.Or(config.CloudflareAPIToken, os.Getenv("CLOUDFLARE_API_TOKEN"), os.Getenv("PURGE_CLOUDFLARE_API_TOKEN"))
+	config.WebsiteHost = strings.ToLower(strings.TrimSuffix(cmp.Or(config.WebsiteHost, os.Getenv("WEBSITE_HOST"), "localhost"), "."))
+	// [warning] `purgeAPI.*` and `PURGE_*` are deprecated but still read, so older configs keep working.
+	legacy := &config.PurgeAPI
+	config.GithubClientID = cmp.Or(config.GithubClientID, legacy.GithubClientID, os.Getenv("GITHUB_CLIENT_ID"), os.Getenv("PURGE_GITHUB_CLIENT_ID"))
+	config.GithubClientSecret = cmp.Or(config.GithubClientSecret, legacy.GithubClientSecret, os.Getenv("GITHUB_CLIENT_SECRET"), os.Getenv("PURGE_GITHUB_CLIENT_SECRET"))
+	config.CloudflareZoneID = cmp.Or(config.CloudflareZoneID, legacy.CloudflareZoneID, os.Getenv("CLOUDFLARE_ZONE_ID"), os.Getenv("PURGE_CLOUDFLARE_ZONE_ID"))
+	config.CloudflareAPIToken = cmp.Or(config.CloudflareAPIToken, legacy.CloudflareAPIToken, os.Getenv("CLOUDFLARE_API_TOKEN"), os.Getenv("PURGE_CLOUDFLARE_API_TOKEN"))
+	config.PurgeDisabled = bytes.Equal(legacy.EnableRaw, []byte("false")) || os.Getenv("PURGE_CACHE") == "false"
 	config.Compress = !(bytes.Equal(config.CompressRaw, []byte("false")) || os.Getenv("COMPRESS") == "false")
 	config.SourceMap = !(bytes.Equal(config.SourceMapRaw, []byte("false")) || (os.Getenv("SOURCEMAP") == "false" || os.Getenv("SOURCE_MAP") == "false"))
 	config.Minify = !(bytes.Equal(config.MinifyRaw, []byte("false")) || os.Getenv("MINIFY") == "false")

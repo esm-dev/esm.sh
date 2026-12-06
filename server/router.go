@@ -61,6 +61,7 @@ const (
 	ccOneDay         = "public, max-age=86400, stale-if-error=86400"
 	ccNpmQuery       = "public, max-age=%d, stale-while-revalidate=86400, stale-if-error=86400"
 	ccImmutable      = website.CacheImmutable
+	ccWebsite        = "public, max-age=0, s-maxage=600, must-revalidate"
 	ctHTML           = "text/html; charset=utf-8"
 	ctCSS            = "text/css; charset=utf-8"
 	ctJSON           = "application/json; charset=utf-8"
@@ -189,6 +190,10 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 				return
 
 			case "/purge":
+				if config.PurgeDisabled {
+					writeJSONError(w, 403, "cache purge is disabled")
+					return
+				}
 				session := requireGithubLogin(w, r)
 				if session == nil {
 					return

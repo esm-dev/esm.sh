@@ -139,7 +139,29 @@ func (fs *fsStorage) write(key string, content io.Reader, exclusive bool) (err e
 		return err
 	}
 	if exclusive {
-		return fs.root.Link(tmpfile, filename)
+		if err = fs.root.Link(tmpfile, filename); err == nil || os.IsExist(err) {
+			return err
+		}
+		// [warning] fallback for mounts without hard links: a crash here can leave a partial file.
+		src, err := fs.root.Open(tmpfile)
+		if err != nil {
+			return err
+		}
+		defer src.Close()
+		dst, err := fs.root.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666)
+		if err != nil {
+			return err
+		}
+		if _, err = io.Copy(dst, src); err == nil {
+			err = dst.Sync()
+		}
+		if closeErr := dst.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			fs.root.Remove(filename)
+		}
+		return err
 	}
 	return fs.root.Rename(tmpfile, filename)
 }

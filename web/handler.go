@@ -97,7 +97,7 @@ func (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		key := fmt.Sprintf("%d/%s", revision, name)
 		out, err, _ := s.group.Do(key, func() (any, error) {
-			data, err := website.Build(ctx, name, files, 0, os.Getenv("MINIFY") != "false", loadCompiler)
+			data, err := website.Build(context.WithoutCancel(ctx), name, files, 0, os.Getenv("MINIFY") != "false", loadCompiler)
 			if err == nil {
 				s.mu.Lock()
 				if s.dir.Revision == revision {

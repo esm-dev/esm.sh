@@ -33,12 +33,9 @@ func websiteRouter(store storage.Storage, db *websiteDB, logger *log.Logger, nex
 	sites := &websiteServer{storage: store, db: db, archives: archives, uploads: make(chan struct{}, 2), loads: make(chan struct{}, 2)}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := strings.TrimSuffix(strings.ToLower((&url.URL{Host: r.Host}).Hostname()), ".")
-		if id, ok := strings.CutSuffix(host, "."+config.WebsiteHost); ok {
-			w.Header().Set("Cache-Control", ccTenMinutes)
-			if !website.ValidID.MatchString(id) || len(id) > 63 {
-				writeStatus(w, 404, "website not found")
-				return
-			}
+		// [warning] only app IDs claim the host, so the CDN still works on names like `esm.localhost`.
+		if id, ok := strings.CutSuffix(host, "."+config.WebsiteHost); ok && len(id) <= 63 && website.ValidID.MatchString(id) {
+			w.Header().Set("Cache-Control", ccWebsite)
 			if r.Method != "GET" && r.Method != "HEAD" {
 				w.Header().Set("Allow", "GET, HEAD")
 				writeStatus(w, 405, "method not allowed")
@@ -83,7 +80,11 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 	body := http.MaxBytesReader(w, r.Body, website.MaxArchive)
 	data, err := io.ReadAll(body)
 	if err != nil {
-		writeJSONError(w, 413, "could not read website archive")
+		if _, ok := err.(*http.MaxBytesError); ok {
+			writeJSONError(w, 413, "website archive is too large")
+		} else {
+			writeJSONError(w, 400, "could not read website archive")
+		}
 		return
 	}
 	files, err := website.ReadArchive(bytes.NewReader(data))
@@ -123,7 +124,7 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 		}
 	}
 	if err == nil {
-		err = s.db.update(func(tx *bolt.Tx) error { return record.save(tx, id) })
+		err = s.db.update(func(tx *bolt.Tx) error { return record.save(tx, id, true) })
 	}
 	if err != nil {
 		logger.Errorf("deploy %s: %v", id, err)

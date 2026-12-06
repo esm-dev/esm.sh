@@ -49,7 +49,7 @@ func TestWebsiteDeployment(t *testing.T) {
 	if res := call("POST", "/deploy", "", nil); res.Code != 401 {
 		t.Fatal(res.Code)
 	}
-	for _, origin := range []string{"http://esm.sh", "http://local"} {
+	for _, origin := range []string{"http://esm.sh", "http://local", "http://esm.local", "http://my-box.local"} {
 		for _, path := range []string{"/react?version=1", "/status.json?version=bad", "/purge?version=1"} {
 			if res := call("GET", origin+path, "", nil); res.Code != 200 || res.Body.String() != path {
 				t.Fatal(origin+path, res.Code, res.Body)
@@ -116,11 +116,11 @@ func TestWebsiteDeployment(t *testing.T) {
 		}
 	}
 	checkRoutes([]route{
-		{"/", 200, "version=1&amp;x=1#ok", ccTenMinutes}, {"/", 200, `src="https://esm.sh/external.js"`, ccTenMinutes},
-		{"/", 200, `"entry":"./main.ts?version=1"`, ccTenMinutes},
+		{"/", 200, "version=1&amp;x=1#ok", ccWebsite}, {"/", 200, `src="https://esm.sh/external.js"`, ccWebsite},
+		{"/", 200, `"entry":"./main.ts?version=1"`, ccWebsite},
 		{"/main.ts?version=1", 200, "./dep.js?version=1", ccImmutable}, {"/style.css?version=1", 200, ".ok{}", ccImmutable},
-		{"/about", 200, "original page", ccTenMinutes}, {"/nope", 404, "missing", ccTenMinutes}, {"/pic.png", 200, string([]byte{1, 2, 3}), ccTenMinutes},
-		{"/main.ts?version=3", 404, "version not found", ccTenMinutes},
+		{"/about", 200, "original page", ccWebsite}, {"/nope", 404, "missing", ccWebsite}, {"/pic.png", 200, string([]byte{1, 2, 3}), ccWebsite},
+		{"/main.ts?version=3", 404, "version not found", ccWebsite},
 	})
 	for _, route := range []string{"/about", "/nope", "/style.css", "/pic.png", "/dep.js"} {
 		for _, method := range []string{"GET", "HEAD"} {
@@ -207,16 +207,16 @@ func TestWebsiteDeployment(t *testing.T) {
 	checkRoutes([]route{
 		{"/?version=1", 200, "version=1&amp;x=1#ok", ccImmutable},
 		{"/?version=2", 200, "New home", ccImmutable},
-		{"/", 200, "version=8&amp;x=1#ok", ccTenMinutes},
+		{"/", 200, "version=8&amp;x=1#ok", ccWebsite},
 		{"/about?version=1", 200, "original page", ccImmutable},
-		{"/about", 200, "New about page", ccTenMinutes},
+		{"/about", 200, "New about page", ccWebsite},
 		{"/main.ts?version=1", 200, "one", ccImmutable},
 		{"/style.css?version=1", 200, ".ok{}", ccImmutable},
 		{"/pic.png?version=1", 200, string([]byte{1, 2, 3}), ccImmutable},
-		{"/missing?version=1", 404, "missing", ccTenMinutes},
+		{"/missing?version=1", 404, "missing", ccWebsite},
 		{"/missing?version=2", 200, "New home", ccImmutable},
-		{"/?version=7", 404, "version not found", ccTenMinutes},
-		{"/?version=bad", 400, "invalid version", ccTenMinutes},
+		{"/?version=7", 404, "version not found", ccWebsite},
+		{"/?version=bad", 400, "invalid version", ccWebsite},
 	})
 }
 
