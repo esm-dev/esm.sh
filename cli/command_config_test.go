@@ -42,6 +42,9 @@ func TestConfigCommand(t *testing.T) {
 		}
 	}
 	file := filepath.Join(home, ".esm.sh", "config")
+	if entries, err := os.ReadDir(filepath.Dir(file)); err != nil || len(entries) != 1 || entries[0].Name() != "config" {
+		t.Fatalf("expected only config after set and unset, got %v (%v)", entries, err)
+	}
 	if err := os.WriteFile(file, []byte("cdnOrigin = https://cdn.example\nfuture = true\n"), 0600); err != nil {
 		t.Fatal(err)
 	}

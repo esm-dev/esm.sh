@@ -19,7 +19,6 @@ import (
 	"unicode"
 
 	"github.com/esm-dev/esm.sh/internal/importmap"
-	"github.com/gofrs/flock"
 	"golang.org/x/net/idna"
 )
 
@@ -182,11 +181,6 @@ func configCommand(args []string, out io.Writer) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	lock := flock.New(filepath.Join(dir, "config.lock"), flock.SetPermissions(0600))
-	if err := lock.Lock(); err != nil {
-		return err
-	}
-	defer lock.Unlock()
 	settings, err := readCLIConfig(dir)
 	if err != nil {
 		return err
