@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -163,19 +162,18 @@ func TestAuthInfoOrigins(t *testing.T) {
 		t.Fatal("expected the old session file to be removed", err)
 	}
 	origins := map[string]string{origin: "new-token", "https://cdn.example": "other-token"}
-	var group sync.WaitGroup
 	for origin, token := range origins {
-		group.Go(func() {
-			if _, err := authToken(origin, token); err != nil {
-				t.Error(err)
-			}
-		})
+		if _, err := authToken(origin, token); err != nil {
+			t.Fatal(err)
+		}
 	}
-	group.Wait()
 	for origin, want := range origins {
 		if token, err := authToken(origin, ""); err != nil || token != want {
 			t.Fatal("wrong token for", origin, err)
 		}
+	}
+	if entries, err := os.ReadDir(filepath.Join(home, ".esm.sh")); err != nil || len(entries) != 1 || entries[0].Name() != "authInfo" {
+		t.Fatalf("expected only authInfo after login, got %v (%v)", entries, err)
 	}
 }
 

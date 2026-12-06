@@ -12,8 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/gofrs/flock"
 )
 
 func authToken(origin, newToken string) (string, error) {
@@ -29,13 +27,6 @@ func authToken(origin, newToken string) (string, error) {
 		return "", err
 	}
 	defer root.Close()
-	// [warning] logins to different servers can update authInfo at the same time.
-	lock := flock.New(filepath.Join(dir, "authInfo.lock"), flock.SetPermissions(0600))
-	if err := lock.Lock(); err != nil {
-		return "", err
-	}
-	defer lock.Unlock()
-
 	data, err := root.ReadFile("authInfo")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
