@@ -50,11 +50,11 @@ Set the shared credentials in `config.json`.
 
 #### GitHub Login
 
-For deploy and purge, [create a GitHub OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app) with your server's public origin as its homepage and `https://cdn.example.com/login` as its authorization callback URL. Replace `cdn.example.com` with your hostname.
+For deploy and purge, [create a GitHub OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app) with your server's public origin as its homepage and `https://cdn.example.com/auth` as its authorization callback URL. Replace `cdn.example.com` with your hostname.
 
 Set both `githubClientId` and `githubClientSecret`, or `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. Set `cdnOrigin` or `CDN_ORIGIN` to your public origin, such as `https://cdn.example.com`, so OAuth redirects use the correct origin behind a proxy.
 
-If you already have an OAuth app for this server, update its callback URL to `/login` on the public origin. Both CLI commands accept the token issued by `esm.sh login` for 30 days.
+If you already have an OAuth app for this server, update its callback URL to `/auth` on the public origin. Both CLI commands accept the token issued by `esm.sh login` for 30 days.
 
 #### Cloudflare Cache Purging
 
@@ -243,7 +243,7 @@ If you used the old rule, purge the affected URLs without query strings from Clo
 Set this rule to **"Bypass cache"** and place it after the cache eligibility rules, since the [last matching rule takes precedence](https://developers.cloudflare.com/cache/how-to/cache-rules/order/):
 
 ```ruby
-(http.request.uri.path eq "/login") or
+(http.request.uri.path eq "/auth") or
 (http.request.uri.path eq "/deploy") or
 (http.request.uri.path eq "/purge")
 ```

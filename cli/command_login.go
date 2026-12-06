@@ -27,7 +27,7 @@ func loginCommand() error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Open %s/login and sign in with GitHub.\nPaste the session token: ", origin)
+	fmt.Printf("Open %s/auth and sign in with GitHub.\nPaste the session token: ", origin)
 	var token []byte
 	if term.IsTerminal(int(os.Stdin.Fd())) {
 		token, err = term.ReadPassword(int(os.Stdin.Fd()))
@@ -42,7 +42,7 @@ func loginCommand() error {
 		return err
 	}
 	api := apiClient{origin: origin, token: string(bytes.TrimSpace(token))}
-	res, err := api.request(http.MethodGet, "login", nil, "")
+	res, err := api.request(http.MethodGet, "auth", nil, "")
 	if err != nil {
 		return err
 	}

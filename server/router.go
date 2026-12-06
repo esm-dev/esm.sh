@@ -496,7 +496,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			writeBody(w, data)
 			return
 
-		case "/login":
+		case "/auth":
 			githubOAuthLogin(w, r, logger)
 			return
 

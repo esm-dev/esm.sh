@@ -30,7 +30,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
-		case "/login":
+		case "/auth":
 			if r.Method != http.MethodGet {
 				t.Errorf("login method %s", r.Method)
 			}
@@ -88,6 +88,9 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			}
 		}
 		if command == "login" {
+			if !bytes.Contains(output, []byte(srv.URL+"/auth ")) {
+				t.Fatal("missing sign-in URL", string(output))
+			}
 			filename := filepath.Join(dir, ".esm.sh", "authInfo")
 			data, err := os.ReadFile(filename)
 			var tokens map[string]string

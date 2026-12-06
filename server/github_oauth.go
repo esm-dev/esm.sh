@@ -84,7 +84,7 @@ func requireGithubLogin(w http.ResponseWriter, r *http.Request) *githubSession {
 		}
 	}
 	w.Header().Set("WWW-Authenticate", "Bearer")
-	writeJSON(w, http.StatusUnauthorized, map[string]any{"code": 401, "message": "run esm.sh login first", "login": "/login"})
+	writeJSON(w, http.StatusUnauthorized, map[string]any{"code": 401, "message": "run esm.sh login first", "login": "/auth"})
 	return nil
 }
 
@@ -101,8 +101,8 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger
 		return
 	}
 	origin := getOrigin(r)
-	redirectURI := origin + "/login"
-	cookie := &http.Cookie{Name: githubStateCookie, Path: "/login", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(origin, "https://")}
+	redirectURI := origin + "/auth"
+	cookie := &http.Cookie{Name: githubStateCookie, Path: "/auth", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(origin, "https://")}
 	query := r.URL.Query()
 	if !query.Has("state") && !query.Has("code") && !query.Has("error") {
 		cookie.Value, cookie.MaxAge = rand.Text(), 600
