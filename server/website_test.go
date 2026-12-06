@@ -20,7 +20,7 @@ import (
 )
 
 func TestWebsiteDeployment(t *testing.T) {
-	enableGithubOAuth(t)
+	enableGitHubOAuth(t)
 	config.WebsiteHost = "local"
 	store, _, logger := newPurgeTestEnv(t)
 	db, err := openWebsiteDB(t.TempDir(), store, logger)
@@ -35,7 +35,7 @@ func TestWebsiteDeployment(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, r.URL.RequestURI()) })
 	router := websiteRouter(store, db, logger, next)
 	token := func(id int64) string {
-		return signGithubSession(&githubSession{ID: id, Login: "user", ExpiresAt: time.Now().Add(time.Hour).Unix()})
+		return signGitHubSession(&githubSession{ID: id, Login: "user", ExpiresAt: time.Now().Add(time.Hour).Unix()})
 	}
 	call := func(method, url, session string, body io.Reader) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, url, body)

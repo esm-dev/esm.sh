@@ -264,45 +264,45 @@ func TestPurgeFloatingSpecifier(t *testing.T) {
 	}
 }
 
-func enableGithubOAuth(t *testing.T) {
+func enableGitHubOAuth(t *testing.T) {
 	t.Helper()
 	previous := *config
-	config.GithubClientID, config.GithubClientSecret = "client-id", "client-secret"
+	config.GitHubClientID, config.GitHubClientSecret = "client-id", "client-secret"
 	t.Cleanup(func() { *config = previous })
 }
 
-func TestGithubSession(t *testing.T) {
-	enableGithubOAuth(t)
-	oldSecret := config.GithubClientSecret
-	config.GithubClientSecret = "test-secret"
-	defer func() { config.GithubClientSecret = oldSecret }()
+func TestGitHubSession(t *testing.T) {
+	enableGitHubOAuth(t)
+	oldSecret := config.GitHubClientSecret
+	config.GitHubClientSecret = "test-secret"
+	defer func() { config.GitHubClientSecret = oldSecret }()
 
 	session := &githubSession{ID: 42, Login: "octocat", ExpiresAt: time.Now().Add(time.Hour).Unix()}
-	value := signGithubSession(session)
-	if got := parseGithubSession(value); got == nil || got.Login != "octocat" {
+	value := signGitHubSession(session)
+	if got := parseGitHubSession(value); got == nil || got.Login != "octocat" {
 		t.Fatalf("expected a valid session, got %+v", got)
 	}
 
 	// a tampered signature must be rejected
 	tampered := []byte(value)
 	tampered[len(tampered)-1] ^= 1
-	if parseGithubSession(string(tampered)) != nil {
+	if parseGitHubSession(string(tampered)) != nil {
 		t.Fatal("expected a tampered session to be rejected")
 	}
 	// an expired session must be rejected
-	expired := signGithubSession(&githubSession{ID: 42, Login: "octocat", ExpiresAt: time.Now().Unix()})
-	if parseGithubSession(expired) != nil {
+	expired := signGitHubSession(&githubSession{ID: 42, Login: "octocat", ExpiresAt: time.Now().Unix()})
+	if parseGitHubSession(expired) != nil {
 		t.Fatal("expected an expired session to be rejected")
 	}
 	// a session signed with another secret must be rejected
-	config.GithubClientSecret = "other-secret"
-	if parseGithubSession(value) != nil {
+	config.GitHubClientSecret = "other-secret"
+	if parseGitHubSession(value) != nil {
 		t.Fatal("expected a session signed with another secret to be rejected")
 	}
 }
 
-func TestGithubLogin(t *testing.T) {
-	enableGithubOAuth(t)
+func TestGitHubLogin(t *testing.T) {
+	enableGitHubOAuth(t)
 	config.CdnOrigin = "https://esm.sh"
 	oldTokenURL, oldUserURL := githubOAuthTokenURL, githubUserAPIURL
 	t.Cleanup(func() { githubOAuthTokenURL, githubUserAPIURL = oldTokenURL, oldUserURL })
@@ -369,7 +369,7 @@ func TestGithubLogin(t *testing.T) {
 	earliestExpiry := time.Now().Add(lifetime).Unix()
 	res := request("GET", "/auth?code=abc&state="+state, cookies[0], "")
 	_, token, _ := strings.Cut(strings.TrimSpace(res.Body.String()), "\n")
-	session := parseGithubSession(token)
+	session := parseGitHubSession(token)
 	if res.Code != 200 || session == nil || session.ID != 42 || session.Login != "octocat" {
 		t.Fatal("expected a signed login token for GitHub user 42")
 	}
@@ -426,7 +426,7 @@ func TestGithubLogin(t *testing.T) {
 				if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &result) != nil || result.Login != "octocat" {
 					t.Fatal("failed to collect the CLI login")
 				}
-				if session := parseGithubSession(result.Token); session == nil || session.ID != 42 {
+				if session := parseGitHubSession(result.Token); session == nil || session.ID != 42 {
 					t.Fatal("invalid CLI token")
 				}
 				if browser.Code != 200 || !strings.Contains(browser.Body.String(), "Signed in as octocat") || strings.Contains(browser.Body.String(), result.Token) {
@@ -521,7 +521,7 @@ func TestCloudflarePurge(t *testing.T) {
 			}
 			for _, body := range requests {
 				if len(body) != 1 || !slices.Equal(body["prefixes"], test.want) {
-					t.Errorf("cloudflare purge body = %v, want prefixes %v", body, test.want)
+					t.Errorf("Cloudflare purge body = %v, want prefixes %v", body, test.want)
 				}
 			}
 		})
@@ -566,8 +566,8 @@ func TestCloudflarePurgeResponse(t *testing.T) {
 			logger.SetOutput(&output)
 			logger.SetLevelByName("debug")
 			purgeCloudflareCache(logger, "https://esm.sh", "example@1.0.0")
-			if !strings.Contains(output.String(), "cloudflare purge:") || strings.Contains(output.String(), "evicted") != test.success {
-				t.Fatalf("unexpected cloudflare purge log: %s", output.String())
+			if !strings.Contains(output.String(), "Cloudflare purge:") || strings.Contains(output.String(), "evicted") != test.success {
+				t.Fatalf("unexpected Cloudflare purge log: %s", output.String())
 			}
 		})
 	}
@@ -770,14 +770,14 @@ func TestPurgeRouteRegressions(t *testing.T) {
 	cfg := *config
 	cfg.WorkDir = t.TempDir()
 	cfg.NpmRegistry = registry.URL + "/"
-	cfg.GithubClientID, cfg.GithubClientSecret = "client", "secret"
+	cfg.GitHubClientID, cfg.GitHubClientSecret = "client", "secret"
 	config, defaultNpmRC = &cfg, nil
 	t.Cleanup(func() { config, defaultNpmRC = oldConfig, oldNpmRC })
 	fs, _, logger := newPurgeTestEnv(t)
 	handler := esmRouter(fs, logger)
 
 	token := func(id int64) string {
-		return signGithubSession(&githubSession{ID: id, Login: "octocat", ExpiresAt: time.Now().Add(time.Hour).Unix()})
+		return signGitHubSession(&githubSession{ID: id, Login: "octocat", ExpiresAt: time.Now().Add(time.Hour).Unix()})
 	}
 	post := func(body, bearer string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "https://esm.sh/purge", strings.NewReader(body))
@@ -804,16 +804,16 @@ func TestPurgeRouteRegressions(t *testing.T) {
 	})
 
 	t.Run("authentication", func(t *testing.T) {
-		expired := signGithubSession(&githubSession{ID: 42, Login: "octocat", ExpiresAt: time.Now().Unix()})
+		expired := signGitHubSession(&githubSession{ID: 42, Login: "octocat", ExpiresAt: time.Now().Unix()})
 		for _, bearer := range []string{"", "invalid", expired} {
 			if res := post(`{"specifier":"purge-missing"}`, bearer); res.Code != 401 {
 				t.Fatal("expected authentication error", res.Code)
 			}
 		}
 		valid := token(42)
-		secret := cfg.GithubClientSecret
-		cfg.GithubClientSecret = ""
-		defer func() { cfg.GithubClientSecret = secret }()
+		secret := cfg.GitHubClientSecret
+		cfg.GitHubClientSecret = ""
+		defer func() { cfg.GitHubClientSecret = secret }()
 		if res := post(`{"specifier":"purge-missing"}`, valid); res.Code != 503 {
 			t.Fatal("expected authentication to fail without OAuth configuration", res.Code)
 		}

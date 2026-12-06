@@ -28,8 +28,8 @@ var (
 // Config represents the configuration of esm.sh server.
 type Config struct {
 	WebsiteHost        string `json:"websiteHost"`
-	GithubClientID     string `json:"githubClientId"`
-	GithubClientSecret string `json:"githubClientSecret"`
+	GitHubClientID     string `json:"githubClientId"`
+	GitHubClientSecret string `json:"githubClientSecret"`
 	CloudflareZoneID   string `json:"cloudflareZoneId"`
 	CloudflareAPIToken string `json:"cloudflareApiToken"`
 
@@ -62,8 +62,8 @@ type Config struct {
 	CompressRaw         json.RawMessage              `json:"compress"`
 	PurgeAPI            struct {
 		EnableRaw          json.RawMessage `json:"enable"`
-		GithubClientID     string          `json:"githubClientId"`
-		GithubClientSecret string          `json:"githubClientSecret"`
+		GitHubClientID     string          `json:"githubClientId"`
+		GitHubClientSecret string          `json:"githubClientSecret"`
 		CloudflareZoneID   string          `json:"cloudflareZoneId"`
 		CloudflareAPIToken string          `json:"cloudflareApiToken"`
 	} `json:"purgeAPI"`
@@ -322,8 +322,8 @@ func normalizeConfig(config *Config) {
 	config.WebsiteHost = strings.ToLower(strings.TrimSuffix(cmp.Or(config.WebsiteHost, os.Getenv("WEBSITE_HOST"), "localhost"), "."))
 	// [warning] `purgeAPI.*` and `PURGE_*` are deprecated but still read, so older configs keep working.
 	legacy := &config.PurgeAPI
-	config.GithubClientID = cmp.Or(config.GithubClientID, legacy.GithubClientID, os.Getenv("GITHUB_CLIENT_ID"), os.Getenv("PURGE_GITHUB_CLIENT_ID"))
-	config.GithubClientSecret = cmp.Or(config.GithubClientSecret, legacy.GithubClientSecret, os.Getenv("GITHUB_CLIENT_SECRET"), os.Getenv("PURGE_GITHUB_CLIENT_SECRET"))
+	config.GitHubClientID = cmp.Or(config.GitHubClientID, legacy.GitHubClientID, os.Getenv("GITHUB_CLIENT_ID"), os.Getenv("PURGE_GITHUB_CLIENT_ID"))
+	config.GitHubClientSecret = cmp.Or(config.GitHubClientSecret, legacy.GitHubClientSecret, os.Getenv("GITHUB_CLIENT_SECRET"), os.Getenv("PURGE_GITHUB_CLIENT_SECRET"))
 	config.CloudflareZoneID = cmp.Or(config.CloudflareZoneID, legacy.CloudflareZoneID, os.Getenv("CLOUDFLARE_ZONE_ID"), os.Getenv("PURGE_CLOUDFLARE_ZONE_ID"))
 	config.CloudflareAPIToken = cmp.Or(config.CloudflareAPIToken, legacy.CloudflareAPIToken, os.Getenv("CLOUDFLARE_API_TOKEN"), os.Getenv("PURGE_CLOUDFLARE_API_TOKEN"))
 	config.PurgeDisabled = bytes.Equal(legacy.EnableRaw, []byte("false")) || os.Getenv("PURGE_CACHE") == "false"

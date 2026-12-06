@@ -21,7 +21,7 @@ import (
 
 const (
 	githubStateCookie = "github_oauth_state"
-	cliTokenTTL       = 30 * 24 * time.Hour
+	sessionTTL        = 30 * 24 * time.Hour
 )
 
 var (
@@ -45,15 +45,15 @@ type githubSession struct {
 }
 
 func githubOAuthEnabled() bool {
-	return config.GithubClientID != "" && config.GithubClientSecret != ""
+	return config.GitHubClientID != "" && config.GitHubClientSecret != ""
 }
 
 func githubSessionKey() []byte {
-	sum := sha256.Sum256([]byte("esm.sh/session/" + config.GithubClientSecret))
+	sum := sha256.Sum256([]byte("esm.sh/session/" + config.GitHubClientSecret))
 	return sum[:]
 }
 
-func signGithubSession(session *githubSession) string {
+func signGitHubSession(session *githubSession) string {
 	payload, _ := json.Marshal(session)
 	b64 := btoaUrl(string(payload))
 	mac := hmac.New(sha256.New, githubSessionKey())
@@ -61,7 +61,7 @@ func signGithubSession(session *githubSession) string {
 	return b64 + "." + hex.EncodeToString(mac.Sum(nil))
 }
 
-func parseGithubSession(value string) *githubSession {
+func parseGitHubSession(value string) *githubSession {
 	i := strings.LastIndexByte(value, '.')
 	if i <= 0 || !githubOAuthEnabled() {
 		return nil
@@ -86,14 +86,14 @@ func parseGithubSession(value string) *githubSession {
 	return &session
 }
 
-func requireGithubLogin(w http.ResponseWriter, r *http.Request) *githubSession {
+func requireGitHubLogin(w http.ResponseWriter, r *http.Request) *githubSession {
 	w.Header().Set("Cache-Control", "no-store")
 	if !githubOAuthEnabled() {
 		writeJSONError(w, http.StatusServiceUnavailable, "GitHub OAuth is not configured")
 		return nil
 	}
 	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
-		if session := parseGithubSession(token); session != nil {
+		if session := parseGitHubSession(token); session != nil {
 			return session
 		}
 	}
@@ -139,7 +139,7 @@ func cliLoginToken(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusForbidden, "GitHub sign-in was not completed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"login": attempt.session.Login, "token": signGithubSession(attempt.session)})
+	writeJSON(w, http.StatusOK, map[string]string{"login": attempt.session.Login, "token": signGitHubSession(attempt.session)})
 }
 
 func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger) {
@@ -147,7 +147,7 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger
 	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
 	if r.Header.Get("Authorization") != "" {
-		if session := requireGithubLogin(w, r); session != nil {
+		if session := requireGitHubLogin(w, r); session != nil {
 			writeJSON(w, http.StatusOK, session)
 		}
 		return
@@ -163,7 +163,7 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger
 	if !query.Has("state") && !query.Has("code") && !query.Has("error") {
 		cookie.Value, cookie.MaxAge = rand.Text(), 600
 		params := url.Values{
-			"client_id":    {config.GithubClientID},
+			"client_id":    {config.GitHubClientID},
 			"redirect_uri": {redirectURI},
 			"scope":        {"read:user"},
 		}
@@ -223,7 +223,7 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger
 		writeJSONError(w, http.StatusBadGateway, "failed to sign in with GitHub")
 		return
 	}
-	session.ExpiresAt = time.Now().Add(cliTokenTTL).Unix()
+	session.ExpiresAt = time.Now().Add(sessionTTL).Unix()
 	if attempt != nil {
 		attempt.session = session
 		writeStatus(w, http.StatusOK, "Signed in as "+session.Login+". You can close this page and return to the CLI.")
@@ -231,11 +231,11 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	fmt.Fprintln(w, "Your esm.sh session token")
-	fmt.Fprintln(w, signGithubSession(session))
+	fmt.Fprintln(w, signGitHubSession(session))
 }
 
 func githubRequest(req *http.Request, out any) error {
-	res, err := purgeHTTPClient.Do(req)
+	res, err := apiHTTPClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -252,8 +252,8 @@ func githubRequest(req *http.Request, out any) error {
 
 func githubUserSession(code string, redirectURI string) (*githubSession, error) {
 	form := url.Values{
-		"client_id":     {config.GithubClientID},
-		"client_secret": {config.GithubClientSecret},
+		"client_id":     {config.GitHubClientID},
+		"client_secret": {config.GitHubClientSecret},
 		"code":          {code},
 		"redirect_uri":  {redirectURI},
 	}

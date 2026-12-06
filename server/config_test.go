@@ -60,7 +60,7 @@ func TestSharedCredentials(t *testing.T) {
 				t.Fatal(err)
 			}
 			normalizeConfig(&c)
-			got := [4]string{c.GithubClientID, c.GithubClientSecret, c.CloudflareZoneID, c.CloudflareAPIToken}
+			got := [4]string{c.GitHubClientID, c.GitHubClientSecret, c.CloudflareZoneID, c.CloudflareAPIToken}
 			if got != test.want {
 				t.Fatalf("purge credentials = %v, want %v", got, test.want)
 			}

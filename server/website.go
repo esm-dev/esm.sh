@@ -53,7 +53,7 @@ func websiteRouter(store storage.Storage, db *websiteDB, logger *log.Logger, nex
 }
 
 func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *log.Logger) {
-	session := requireGithubLogin(w, r)
+	session := requireGitHubLogin(w, r)
 	if session == nil {
 		return
 	}

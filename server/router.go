@@ -198,7 +198,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 					writeJSONError(w, 403, "cache purge is disabled")
 					return
 				}
-				session := requireGithubLogin(w, r)
+				session := requireGitHubLogin(w, r)
 				if session == nil {
 					return
 				}
