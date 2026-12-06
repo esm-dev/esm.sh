@@ -103,15 +103,6 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 				cliLoginToken(w, r)
 				return
 
-			case "/auth":
-				if r.URL.Query().Get("session") == "" || http.NewCrossOriginProtection().Check(r) != nil {
-					header.Set("Cache-Control", "no-store")
-					writeStatus(w, http.StatusForbidden, "invalid CLI login request")
-					return
-				}
-				githubOAuthLogin(w, r, logger)
-				return
-
 			case "/transform":
 				var options TransformOptions
 				err := json.NewDecoder(io.LimitReader(r.Body, 2*MB)).Decode(&options)

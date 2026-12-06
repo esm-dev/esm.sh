@@ -422,7 +422,7 @@ func TestGithubLogin(t *testing.T) {
 		t.Run(callback, func(t *testing.T) {
 			start := request("POST", "/auth/cli", nil, "")
 			var attempt struct{ ID, Secret string }
-			if start.Code != 201 || json.Unmarshal(start.Body.Bytes(), &attempt) != nil || len(attempt.ID) < 8 || attempt.Secret == "" {
+			if start.Code != 201 || json.Unmarshal(start.Body.Bytes(), &attempt) != nil || attempt.ID == "" || attempt.Secret == "" {
 				t.Fatal("failed to start CLI login")
 			}
 			signIn, poll := "/auth?session="+attempt.ID, "/auth/cli?id="+attempt.ID
@@ -430,21 +430,19 @@ func TestGithubLogin(t *testing.T) {
 			if res := request("POST", poll, nil, bearer); res.Code != 200 || !strings.Contains(res.Body.String(), `"pending":true`) {
 				t.Fatal("login should be pending")
 			}
-			if res := request("GET", signIn, nil, ""); res.Code != 200 || !strings.Contains(res.Body.String(), attempt.ID[:8]) || strings.Contains(res.Body.String(), attempt.Secret) {
-				t.Fatal("expected browser confirmation with the matching code")
-			}
-			crossSite := httptest.NewRequest("POST", "https://esm.sh"+signIn, nil)
-			crossSite.Header.Set("Origin", "https://other.example")
+			crossSite := httptest.NewRequest("GET", "https://esm.sh"+signIn, nil)
+			crossSite.Header.Set("Sec-Fetch-Site", "cross-site")
 			blocked := httptest.NewRecorder()
 			handler.ServeHTTP(blocked, crossSite)
 			if blocked.Code != 403 {
-				t.Fatal("accepted cross-origin login approval")
+				t.Fatal("accepted a login started by another site")
 			}
-			approved := request("POST", signIn, nil, "")
-			redirect, err := approved.Result().Location()
-			cookies := approved.Result().Cookies()
-			if err != nil || approved.Code != 302 || len(cookies) != 1 || redirect.Query().Get("state") != cookies[0].Value {
-				t.Fatal("missing OAuth redirect or state")
+			signInRes := request("GET", signIn, nil, "")
+			redirect, err := signInRes.Result().Location()
+			cookies := signInRes.Result().Cookies()
+			if err != nil || signInRes.Code != 302 || !strings.HasPrefix(redirect.String(), githubOAuthAuthorizeURL+"?") ||
+				redirect.Query().Get("prompt") != "select_account" || len(cookies) != 1 || redirect.Query().Get("state") != cookies[0].Value {
+				t.Fatal("expected the login link to redirect directly to GitHub with OAuth state")
 			}
 			path := "/auth?" + callback + "&state=" + cookies[0].Value
 			if res := request("GET", path, nil, ""); res.Code != 400 {

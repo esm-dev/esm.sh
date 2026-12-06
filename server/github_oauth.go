@@ -162,31 +162,27 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger
 	query := r.URL.Query()
 	if !query.Has("state") && !query.Has("code") && !query.Has("error") {
 		cookie.Value, cookie.MaxAge = rand.Text(), 600
+		params := url.Values{
+			"client_id":    {config.GithubClientID},
+			"redirect_uri": {redirectURI},
+			"scope":        {"read:user"},
+		}
 		if query.Has("session") {
 			id := query.Get("session")
 			if _, ok := cliLogins.Peek(id); !ok {
 				writeStatus(w, http.StatusGone, "Login expired. Run esm.sh login again.")
 				return
 			}
-			if r.Method != http.MethodPost {
-				w.Header().Set("Content-Type", ctHTML)
-				fmt.Fprintf(w, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in to the esm.sh CLI</title><h1>Sign in to the esm.sh CLI</h1>
-<p>Continue only if your terminal shows <strong>%s</strong>.</p>
-<p>This lets the CLI deploy websites and purge packages with your GitHub account.</p>
-<form method="post"><button>Continue with GitHub</button></form></html>`, id[:8])
+			if site := r.Header.Get("Sec-Fetch-Site"); site == "cross-site" || site == "same-site" {
+				writeStatus(w, http.StatusForbidden, "Open the login link from your terminal.")
 				return
 			}
+			params.Set("prompt", "select_account")
 			cookie.Value += "." + id
 			cookie.Name += "_" + id
 		}
 		http.SetCookie(w, cookie)
-		params := url.Values{
-			"client_id":    {config.GithubClientID},
-			"redirect_uri": {redirectURI},
-			"scope":        {"read:user"},
-			"state":        {cookie.Value},
-		}
+		params.Set("state", cookie.Value)
 		http.Redirect(w, r, githubOAuthAuthorizeURL+"?"+params.Encode(), http.StatusFound)
 		return
 	}

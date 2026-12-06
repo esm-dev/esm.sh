@@ -106,11 +106,8 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			}
 		}
 		if command == "login" {
-			if !bytes.Contains(output, []byte(srv.URL+"/auth?session=abcd2345xyz")) || !bytes.Contains(output, []byte("Signed in as test-user")) {
-				t.Fatal("missing sign-in URL or confirmation", string(output))
-			}
-			if bytes.Contains(output, []byte("poll-secret")) || bytes.Contains(output, []byte("test-session")) {
-				t.Fatal("login printed credentials")
+			if string(output) != "Open "+srv.URL+"/auth?session=abcd2345xyz and sign in with GitHub.\nSigned in as test-user\n" {
+				t.Fatal("unexpected login output")
 			}
 			filename := filepath.Join(dir, ".esm.sh", "authInfo")
 			data, err := os.ReadFile(filename)
