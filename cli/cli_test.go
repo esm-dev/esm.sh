@@ -22,6 +22,9 @@ func TestCommandExitStatus(t *testing.T) {
 		Run()
 		os.Exit(0)
 	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	for _, tc := range []struct {
 		args []string
 		html string

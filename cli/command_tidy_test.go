@@ -149,6 +149,9 @@ func TestTidyFailurePreservesHTML(t *testing.T) {
 }
 
 func TestTidyPreservesUnmanagedImports(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	for _, imports := range []string{
 		`"react":"https://other.example/react@19.0.0/es2022/react.mjs"`,
 		`"custom":"https://esm.sh/react@19.0.0/es2022/react.mjs"`,
