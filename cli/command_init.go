@@ -19,7 +19,23 @@ import (
 	terminal "golang.org/x/term"
 )
 
-const initUsage = "Usage: esm.sh init [app-name] [--template vanilla|react|preact|vue|svelte] [--style vanilla|tailwindcss] [--typescript]"
+const initHelpMessage = `Create a no-build website
+
+Usage: esm.sh init [options] [app-name]
+
+Examples:
+  esm.sh init
+  esm.sh init blog --template preact --style tailwindcss --typescript
+
+Arguments:
+  app-name                Name of the project directory (default: myapp)
+
+Options:
+  --template <framework>  Choose vanilla, react, preact, vue, or svelte (default: vanilla)
+  --style <style>         Choose vanilla (default) or tailwindcss (alias: tailwind)
+  --typescript            Use TypeScript. Pass --typescript=false for JavaScript (default)
+  --help, -h              Show help message
+`
 
 //go:embed templates
 var initTemplates embed.FS
@@ -35,16 +51,16 @@ func initCommand(args []string, out io.Writer) error {
 	for {
 		if err := flags.Parse(args); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
-				fmt.Fprintln(out, initUsage)
+				fmt.Fprint(out, initHelpMessage)
 				return nil
 			}
-			return err
+			return fmt.Errorf("%w\n\n%s", err, strings.TrimSpace(initHelpMessage))
 		}
 		if flags.NArg() == 0 {
 			break
 		}
 		if hasName {
-			return errors.New(initUsage)
+			return errors.New(strings.TrimSpace(initHelpMessage))
 		}
 		name, args = flags.Arg(0), flags.Args()[1:]
 		hasName = true

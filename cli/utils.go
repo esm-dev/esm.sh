@@ -3,6 +3,7 @@ package cli
 import (
 	"crypto/rand"
 	"flag"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -52,7 +53,8 @@ func (t *termRaw) isTTY() bool {
 }
 
 // parseCommandFlags parses the command flags
-func parseCommandFlags() (args []string, helpFlag bool) {
+func parseCommandFlags(helpMessage string) (args []string, helpFlag bool) {
+	flag.CommandLine.Usage = func() { fmt.Fprint(flag.CommandLine.Output(), helpMessage) }
 	help := flag.Bool("help", false, "Print help message")
 	h := flag.Bool("h", false, "Print help message")
 	flag.CommandLine.Parse(os.Args[2:])

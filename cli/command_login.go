@@ -9,19 +9,27 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 
 	"golang.org/x/term"
 )
 
+const loginHelpMessage = `Sign in with GitHub to deploy websites and purge packages
+
+Usage: esm.sh login [options]
+
+Options:
+  --help, -h  Show help message
+`
+
 func loginCommand() error {
-	const usage = "Usage: esm.sh login"
-	args, help := parseCommandFlags()
+	args, help := parseCommandFlags(loginHelpMessage)
 	if help {
-		fmt.Println(usage)
+		fmt.Print(loginHelpMessage)
 		return nil
 	}
 	if len(args) != 0 {
-		return errors.New(usage)
+		return errors.New(strings.TrimSpace(loginHelpMessage))
 	}
 	origin, err := apiOrigin()
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -13,11 +14,26 @@ import (
 	"github.com/esm-dev/esm.sh/web"
 )
 
+const serveHelpMessage = `Serve a no-build website on localhost
+
+Usage: esm.sh serve [options] [directory]
+
+Examples:
+  esm.sh serve
+  esm.sh serve ./blog --port 4000
+
+Arguments:
+  directory      Website directory (default: current directory)
+
+Options:
+  --port <port>  Listen on this port (default: 3000)
+  --help, -h     Show help message
+`
+
 func serveCommand(args []string) error {
-	const usage = "Usage: esm.sh serve [directory] [--port 3000]"
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
 	port := flags.Int("port", 3000, "local HTTP port")
-	flags.Usage = func() { fmt.Fprintln(flags.Output(), usage) }
 	dir := "."
 	hasDir := len(args) > 0 && !strings.HasPrefix(args[0], "-")
 	if hasDir {
@@ -25,13 +41,14 @@ func serveCommand(args []string) error {
 	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
+			fmt.Print(serveHelpMessage)
 			return nil
 		}
-		return err
+		return fmt.Errorf("%w\n\n%s", err, strings.TrimSpace(serveHelpMessage))
 	}
 	if flags.NArg() > 0 {
 		if hasDir || flags.NArg() != 1 {
-			return errors.New(usage)
+			return errors.New(strings.TrimSpace(serveHelpMessage))
 		}
 		dir = flags.Arg(0)
 	}

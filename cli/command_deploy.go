@@ -6,19 +6,34 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/esm-dev/esm.sh/internal/website"
 )
 
+const deployHelpMessage = `Publish a new version of a no-build website
+
+Usage: esm.sh deploy [options] [directory]
+
+Examples:
+  esm.sh login
+  esm.sh deploy ./blog
+
+Arguments:
+  directory   Website directory containing index.html (default: current directory)
+
+Options:
+  --help, -h  Show help message
+`
+
 func deployCommand() error {
-	const usage = "Usage: esm.sh deploy [directory]"
-	args, help := parseCommandFlags()
+	args, help := parseCommandFlags(deployHelpMessage)
 	if help {
-		fmt.Println(usage)
+		fmt.Print(deployHelpMessage)
 		return nil
 	}
 	if len(args) > 1 {
-		return errors.New(usage)
+		return errors.New(strings.TrimSpace(deployHelpMessage))
 	}
 	api, err := authenticatedAPI()
 	if err != nil {

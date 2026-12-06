@@ -20,14 +20,14 @@ const tidyHelpMessage = `Clean up and optimize the "importmap" script in index.h
 Usage: esm.sh tidy [options]
 
 Options:
-	--no-sri    No "integrity" attribute for the import map
+  --no-sri    No "integrity" attribute for the import map
   --help, -h  Show help message
 `
 
 // Tidy tidies up "importmap" script
 func Tidy() {
 	noSRI := flag.Bool("no-sri", false, "do not generate SRI for the import")
-	_, help := parseCommandFlags()
+	_, help := parseCommandFlags(tidyHelpMessage)
 	if help {
 		fmt.Print(tidyHelpMessage)
 		return

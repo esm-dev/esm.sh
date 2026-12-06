@@ -27,20 +27,15 @@ func TestCommandExitStatus(t *testing.T) {
 		html string
 		err  string
 	}{
-		{args: []string{"init", "--help"}},
-		{args: []string{"init", "one", "two"}, err: initUsage},
+		{args: []string{"init", "one", "two"}, err: "Usage: esm.sh init"},
 		{args: []string{"init", ""}, err: "expected an app name"},
 		{args: []string{"init", "--template", "unknown"}, err: "unknown template"},
 		{args: []string{"init", "--style", "unknown"}, err: "unknown style"},
 		{args: []string{"add", "--no-prompt", "invalid package"}, err: "Failed to add imports"},
 		{args: []string{"tidy"}, err: "index.html not found"},
 		{args: []string{"tidy"}, html: `<script type="importmap">invalid</script>`, err: "invalid importmap script"},
-		{args: []string{"add", "--help"}},
-		{args: []string{"tidy", "--help"}},
-		{args: []string{"serve", "--help"}},
 		{args: []string{"serve", "one", "two"}, err: "Usage: esm.sh serve"},
-		{args: []string{"purge", "--help"}},
-		{args: []string{"purge"}, err: "Usage: esm.sh purge <package|url>"},
+		{args: []string{"purge"}, err: "Usage: esm.sh purge [options] <package|url>"},
 	} {
 		t.Run(strings.Join(tc.args, " ")+tc.html, func(t *testing.T) {
 			t.Chdir(t.TempDir())
@@ -54,12 +49,30 @@ func TestCommandExitStatus(t *testing.T) {
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			err := cmd.Run()
-			if tc.err == "" {
-				if err != nil {
-					t.Fatalf("help failed: %v: %s", err, &stderr)
-				}
-			} else if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 || !strings.Contains(stderr.String(), tc.err) {
+			if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 || !strings.Contains(stderr.String(), tc.err) {
 				t.Fatalf("expected exit 1 and %q on stderr, got %v: %s", tc.err, err, &stderr)
+			}
+		})
+	}
+}
+
+func TestCommandHelp(t *testing.T) {
+	for command, want := range map[string]string{
+		"init": initHelpMessage, "add": addHelpMessage, "tidy": tidyHelpMessage,
+		"serve": serveHelpMessage, "login": loginHelpMessage, "purge": purgeHelpMessage,
+		"deploy": deployHelpMessage, "version": versionHelpMessage,
+	} {
+		t.Run(command, func(t *testing.T) {
+			t.Parallel()
+			for _, arg := range []string{"--help", "-h"} {
+				cmd := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", command, arg)
+				cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1")
+				var stderr bytes.Buffer
+				cmd.Stderr = &stderr
+				out, err := cmd.Output()
+				if err != nil || string(out) != want || stderr.Len() != 0 {
+					t.Errorf("%s %s: err=%v stdout=%q stderr=%q", command, arg, err, out, stderr.String())
+				}
 			}
 		})
 	}

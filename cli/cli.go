@@ -5,7 +5,7 @@ import (
 	"os"
 )
 
-const helpMessage = "\033[30mesm.sh - A no-build tool for modern web development.\033[0m" + `
+const cliHelpMessage = "\033[30mesm.sh - A no-build tool for modern web development.\033[0m" + `
 
 Usage: esm.sh [command] [options]
 
@@ -17,6 +17,7 @@ Commands:
   deploy [directory]    Deploy a no-build website
   purge <package|url>   Purge the cache for a package
   tidy                  Clean up and optimize the "importmap" script in index.html
+  version               Show the esm.sh CLI version
 
 Options:
   --version, -v         Show the version
@@ -25,7 +26,7 @@ Options:
 
 func Run() {
 	if len(os.Args) < 2 {
-		fmt.Print(helpMessage)
+		fmt.Print(cliHelpMessage)
 		return
 	}
 	var err error
@@ -45,6 +46,10 @@ func Run() {
 	case "purge":
 		err = purgeCommand()
 	case "version":
+		if len(os.Args) > 2 && (os.Args[2] == "--help" || os.Args[2] == "-h") {
+			fmt.Print(versionHelpMessage)
+			return
+		}
 		fmt.Println("esm.sh CLI " + VERSION)
 	default:
 		for _, arg := range os.Args[1:] {
@@ -57,7 +62,7 @@ func Run() {
 				return
 			}
 		}
-		fmt.Print(helpMessage)
+		fmt.Print(cliHelpMessage)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
