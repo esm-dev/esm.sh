@@ -49,7 +49,7 @@ func githubOAuthEnabled() bool {
 }
 
 func githubSessionKey() []byte {
-	sum := sha256.Sum256([]byte("esm.sh/purge-session/" + config.GithubClientSecret))
+	sum := sha256.Sum256([]byte("esm.sh/session/" + config.GithubClientSecret))
 	return sum[:]
 }
 
