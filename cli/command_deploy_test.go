@@ -52,6 +52,11 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
+		case "/auth":
+			if r.Method != http.MethodGet {
+				t.Errorf("whoami used %s", r.Method)
+			}
+			io.WriteString(w, `{"id":42,"login":"test-user"}`)
 		case "/purge":
 			var body map[string]string
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body) != 1 || body["url"] != "@scope/pkg@1.2.3" || r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
@@ -84,7 +89,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 	}))
 	defer srv.Close()
 	origin := fmt.Sprintf("http://localhost:%d", srv.Listener.Addr().(*net.TCPAddr).Port)
-	for _, command := range []string{"config", "init", "login", "deploy", "deploy", "purge"} {
+	for _, command := range []string{"config", "init", "login", "whoami", "deploy", "deploy", "purge"} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", command)
 		if command == "purge" {
 			cmd.Args = append(cmd.Args, "@scope/pkg@1.2.3")
@@ -121,6 +126,9 @@ func TestLoginDeployAndPurge(t *testing.T) {
 		}
 		if command == "purge" && !bytes.Contains(output, []byte("Purged @scope/pkg@1.2.3")) {
 			t.Fatal(string(output))
+		}
+		if command == "whoami" && string(output) != "test-user\n" {
+			t.Fatal("expected only the GitHub username on stdout")
 		}
 		if command == "deploy" && !bytes.Contains(output, []byte(fmt.Sprintf("version %d", version.Load()))) {
 			t.Fatal(string(output))

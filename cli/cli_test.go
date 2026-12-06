@@ -25,6 +25,7 @@ func TestCommandExitStatus(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("ESM_SH_ORIGIN", "https://cdn.example")
 	for _, tc := range []struct {
 		args []string
 		html string
@@ -39,6 +40,8 @@ func TestCommandExitStatus(t *testing.T) {
 		{args: []string{"tidy"}, html: `<script type="importmap">invalid</script>`, err: "invalid importmap script"},
 		{args: []string{"serve", "one", "two"}, err: "Usage: esm.sh serve"},
 		{args: []string{"purge"}, err: "Usage: esm.sh purge [options] <package|url>"},
+		{args: []string{"whoami", "extra"}, err: "Usage: esm.sh whoami"},
+		{args: []string{"whoami"}, err: "run esm.sh login first"},
 	} {
 		t.Run(strings.Join(tc.args, " ")+tc.html, func(t *testing.T) {
 			t.Chdir(t.TempDir())
@@ -62,7 +65,7 @@ func TestCommandExitStatus(t *testing.T) {
 func TestCommandHelp(t *testing.T) {
 	for command, want := range map[string]string{
 		"init": initHelpMessage, "add": addHelpMessage, "tidy": tidyHelpMessage, "config": configHelpMessage,
-		"serve": serveHelpMessage, "login": loginHelpMessage, "purge": purgeHelpMessage,
+		"serve": serveHelpMessage, "login": loginHelpMessage, "whoami": whoamiHelpMessage, "purge": purgeHelpMessage,
 		"deploy": deployHelpMessage, "version": versionHelpMessage,
 	} {
 		t.Run(command, func(t *testing.T) {

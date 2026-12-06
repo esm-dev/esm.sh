@@ -51,10 +51,14 @@ func authenticatedAPI() (apiClient, error) {
 	return apiClient{origin: origin, token: token}, err
 }
 
-func (api apiClient) request(method, command string, body io.Reader, contentType string) (*http.Response, error) {
+func (api apiClient) post(command string, body io.Reader, contentType string, wantStatus int, result any) error {
+	return api.request(http.MethodPost, command, body, contentType, wantStatus, result)
+}
+
+func (api apiClient) request(method, command string, body io.Reader, contentType string, wantStatus int, result any) error {
 	req, err := http.NewRequest(method, api.origin+"/"+command, body)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if api.token != "" {
 		req.Header.Set("Authorization", "Bearer "+api.token)
@@ -62,11 +66,7 @@ func (api apiClient) request(method, command string, body io.Reader, contentType
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	return apiHTTPClient.Do(req)
-}
-
-func (api apiClient) post(command string, body io.Reader, contentType string, wantStatus int, result any) error {
-	res, err := api.request(http.MethodPost, command, body, contentType)
+	res, err := apiHTTPClient.Do(req)
 	if err != nil {
 		return err
 	}

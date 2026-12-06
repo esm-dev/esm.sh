@@ -14,6 +14,7 @@ Commands:
   add [...imports]      Add imports to the "importmap" script in index.html
   config [subcommand]   Manage CLI settings
   login                 Sign in with GitHub
+  whoami                Show the signed-in GitHub username
   serve [directory]     Run a no-build website on localhost
   deploy [directory]    Deploy a no-build website
   purge <package|url>   Purge the cache for a package
@@ -42,6 +43,8 @@ func Run() {
 		err = configCommand(os.Args[2:], os.Stdout)
 	case "login":
 		err = loginCommand()
+	case "whoami":
+		err = whoamiCommand()
 	case "serve":
 		err = serveCommand(os.Args[2:])
 	case "deploy":
