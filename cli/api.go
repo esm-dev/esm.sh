@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -32,12 +31,12 @@ func apiOrigin() (string, error) {
 			return "", err
 		}
 	} else if origin = normalizeOrigin(origin); origin == "" {
-		return "", errors.New("ESM_SH_ORIGIN must be a valid URL origin")
+		return "", errors.New("ESM_SH_ORIGIN must be a URL origin with a domain name")
 	}
 	if strings.HasPrefix(origin, "http://") {
 		u, _ := url.Parse(origin)
-		if host := u.Hostname(); !strings.EqualFold(host, "localhost") && !net.ParseIP(host).IsLoopback() {
-			return "", errors.New("GitHub login tokens require HTTPS or a loopback HTTP origin")
+		if !strings.EqualFold(u.Hostname(), "localhost") {
+			return "", errors.New("GitHub login tokens require HTTPS or HTTP on localhost")
 		}
 	}
 	return origin, nil

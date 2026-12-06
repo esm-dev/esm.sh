@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -115,7 +116,7 @@ second \"quoted\" line = test #2"`
 }
 
 func TestNormalizeOrigin(t *testing.T) {
-	for _, origin := range []string{"https://esm.sh", "http://localhost:8080", "https://[::1]:1234", "http://cdn.example", "https://例え.jp"} {
+	for _, origin := range []string{"https://esm.sh", "http://localhost:8080", "http://cdn.example", "https://例え.jp", "https://123.example"} {
 		if got := normalizeOrigin(origin + "/"); got != origin {
 			t.Errorf("%q normalized to %q", origin, got)
 		}
@@ -141,7 +142,8 @@ func TestConfiguredImportOrigin(t *testing.T) {
 		io.WriteString(w, "export default 42")
 	}))
 	defer cdn.Close()
-	if err := configCommand([]string{"set", "cdnOrigin", cdn.URL}, io.Discard); err != nil {
+	origin := fmt.Sprintf("http://localhost:%d", cdn.Listener.Addr().(*net.TCPAddr).Port)
+	if err := configCommand([]string{"set", "cdnOrigin", origin}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if err := updateImportMap([]string{"app"}, false, true, true, false); err != nil {
@@ -151,7 +153,7 @@ func TestConfiguredImportOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	html, err := os.ReadFile("index.html")
-	if err != nil || !bytes.Contains(html, []byte(cdn.URL+"/app@1.2.3/es2022/app.mjs")) || !bytes.Contains(html, []byte("sha384-test")) || bytes.Contains(html, []byte(`"cdn":`)) {
+	if err != nil || !bytes.Contains(html, []byte(origin+"/app@1.2.3/es2022/app.mjs")) || !bytes.Contains(html, []byte("sha384-test")) || bytes.Contains(html, []byte(`"cdn":`)) {
 		t.Fatalf("incorrect import map: %s, %v", html, err)
 	}
 	if err := updateImportMap([]string{"app"}, false, true, true, true); err != nil {

@@ -41,10 +41,6 @@ func authToken(origin, newToken string) (string, error) {
 		for line := range strings.Lines(string(data)) {
 			record, ok := strings.CutPrefix(strings.TrimRight(line, "\r\n"), "[")
 			key, token, _ := strings.Cut(record, "]")
-			if strings.Contains(key, "[") {
-				port, rest, _ := strings.Cut(token, "]")
-				key, token = key+"]"+port, rest
-			}
 			if !ok || key == "" || normalizeOrigin(key) != key || token == "" || strings.ContainsRune(token, '\r') {
 				return "", errors.New("invalid ~/.esm.sh/authInfo")
 			}

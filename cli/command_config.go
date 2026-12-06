@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"maps"
-	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -35,13 +34,14 @@ Examples:
 
 Arguments:
   key         cdn or cdnOrigin (an alias for cdn)
-  value       HTTP or HTTPS origin
+  value       HTTP or HTTPS origin with a domain name
 
 Options:
   --help, -h  Show help message
 `
 
 var originHost = idna.New(idna.MapForLookup(), idna.BidiRule(), idna.VerifyDNSLength(true))
+var numericHostSuffix = regexp.MustCompile(`(?i)(^|\.)([0-9]+|0x[0-9a-f]*)\.?$`)
 var configEntry = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9_-]*)[ \t]*=[ \t]*("(?:[^"\\]|\\.)*"|[^"#;\n]*)[ \t]*(?:[#;][^\n]*)?(?:\n|$)`)
 var escapeConfigValue = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\r", `\r`)
 
@@ -57,16 +57,11 @@ func normalizeOrigin(value string) string {
 	value = strings.TrimSpace(value)
 	u, err := url.Parse(value)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil ||
-		u.Hostname() == "" || strings.ContainsAny(value, "?#") || (u.EscapedPath() != "" && u.EscapedPath() != "/") {
+		u.Hostname() == "" || strings.ContainsAny(value, "?#[]") || (u.EscapedPath() != "" && u.EscapedPath() != "/") {
 		return ""
 	}
-	host := u.Hostname()
-	if strings.HasPrefix(u.Host, "[") || strings.Contains(host, ":") {
-		ip, err := netip.ParseAddr(host)
-		if err != nil || !ip.Is6() || !strings.HasPrefix(u.Host, "[") || ip.Zone() != "" {
-			return ""
-		}
-	} else if ascii, err := originHost.ToASCII(host); err != nil || ascii == "." {
+	host, err := originHost.ToASCII(u.Hostname())
+	if err != nil || host == "." || strings.Contains(host, ":") || numericHostSuffix.MatchString(host) {
 		return ""
 	}
 	if strings.HasSuffix(u.Host, ":") {
