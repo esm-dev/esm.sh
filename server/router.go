@@ -104,7 +104,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 				return
 
 			case "/auth":
-				if r.URL.Query().Get("cli") == "" || http.NewCrossOriginProtection().Check(r) != nil {
+				if r.URL.Query().Get("session") == "" || http.NewCrossOriginProtection().Check(r) != nil {
 					header.Set("Cache-Control", "no-store")
 					writeStatus(w, http.StatusForbidden, "invalid CLI login request")
 					return

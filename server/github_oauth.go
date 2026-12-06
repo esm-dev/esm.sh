@@ -162,8 +162,8 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger
 	query := r.URL.Query()
 	if !query.Has("state") && !query.Has("code") && !query.Has("error") {
 		cookie.Value, cookie.MaxAge = rand.Text(), 600
-		if query.Has("cli") {
-			id := query.Get("cli")
+		if query.Has("session") {
+			id := query.Get("session")
 			if _, ok := cliLogins.Peek(id); !ok {
 				writeStatus(w, http.StatusGone, "Login expired. Run esm.sh login again.")
 				return

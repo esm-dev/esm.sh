@@ -425,7 +425,7 @@ func TestGithubLogin(t *testing.T) {
 			if start.Code != 201 || json.Unmarshal(start.Body.Bytes(), &attempt) != nil || len(attempt.ID) < 8 || attempt.Secret == "" {
 				t.Fatal("failed to start CLI login")
 			}
-			signIn, poll := "/auth?cli="+attempt.ID, "/auth/cli?id="+attempt.ID
+			signIn, poll := "/auth?session="+attempt.ID, "/auth/cli?id="+attempt.ID
 			bearer := "Bearer " + attempt.Secret
 			if res := request("POST", poll, nil, bearer); res.Code != 200 || !strings.Contains(res.Body.String(), `"pending":true`) {
 				t.Fatal("login should be pending")

@@ -106,7 +106,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			}
 		}
 		if command == "login" {
-			if !bytes.Contains(output, []byte(srv.URL+"/auth?cli=abcd2345xyz")) || !bytes.Contains(output, []byte("Signed in as test-user")) {
+			if !bytes.Contains(output, []byte(srv.URL+"/auth?session=abcd2345xyz")) || !bytes.Contains(output, []byte("Signed in as test-user")) {
 				t.Fatal("missing sign-in URL or confirmation", string(output))
 			}
 			if bytes.Contains(output, []byte("poll-secret")) || bytes.Contains(output, []byte("test-session")) {

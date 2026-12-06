@@ -39,7 +39,7 @@ func loginCommand() error {
 		return errors.New("invalid login response")
 	}
 	id := url.QueryEscape(attempt.ID)
-	fmt.Printf("Open %s/auth?cli=%s and sign in with GitHub.\nMatch this code in your browser: %s\n", origin, id, attempt.ID[:8])
+	fmt.Printf("Open %s/auth?session=%s and sign in with GitHub.\nMatch this code in your browser: %s\n", origin, id, attempt.ID[:8])
 	api.token = attempt.Secret
 	for deadline := time.Now().Add(10 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
 		var result struct {
