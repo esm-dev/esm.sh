@@ -1,6 +1,18 @@
 run/cli/add:
 	@go run -tags debug main.go add ${args}
 
+run/cli/init:
+	@go run -tags debug main.go init ${args}
+
+run/cli/login:
+	@go run -tags debug main.go login
+
+run/cli/deploy:
+	@go run -tags debug main.go deploy ${args}
+
+run/cli/serve:
+	@go run -tags debug main.go serve ${args}
+
 run/cli/tidy:
 	@go run -tags debug main.go tidy
 
