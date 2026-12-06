@@ -59,7 +59,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			io.WriteString(w, `{"id":42,"login":"test-user"}`)
 		case "/purge":
 			var body map[string]string
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body) != 1 || body["url"] != "@scope/pkg@1.2.3" || r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body) != 1 || body["specifier"] != "@scope/pkg@1.2.3" || r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
 				t.Error("incorrect purge request", body, err)
 			}
 			io.WriteString(w, `{"package":"@scope/pkg","version":"1.2.3"}`)
@@ -102,6 +102,9 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			cmd.Dir = dir
 		}
 		cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "ESM_SH_ORIGIN=", "HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+dir, "AppData="+dir)
+		if command == "purge" {
+			cmd.Env = append(cmd.Env, "ESM_SH_ORIGIN=https://other.example")
+		}
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: %s %v", command, output, err)
@@ -137,7 +140,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 	if reservations.Load() != 1 || version.Load() != 2 {
 		t.Fatal(reservations.Load(), version.Load())
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", "purge", "@scope/pkg@1.2.3")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", "whoami")
 	cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "HOME="+dir, "USERPROFILE="+dir, "ESM_SH_ORIGIN=http://cdn.example")
 	if output, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(output, []byte("require HTTPS")) {
 		t.Fatalf("expected the HTTP override to be refused before sending a token: %s", output)

@@ -35,7 +35,7 @@ func deployCommand() error {
 	if len(args) > 1 {
 		return errors.New(strings.TrimSpace(deployHelpMessage))
 	}
-	api, err := authenticatedAPI()
+	api, err := authenticatedAPI(os.Getenv("ESM_SH_ORIGIN"))
 	if err != nil {
 		return err
 	}

@@ -7,18 +7,20 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/esm-dev/esm.sh/internal/importmap"
 )
 
 const purgeHelpMessage = `Purge cached package builds or refresh version resolution
 
-Usage: esm.sh purge [options] <package|url>
+Usage: esm.sh purge [options] <specifier>
 
 Examples:
   esm.sh purge react@19.0.0
-  esm.sh purge https://esm.sh/react@19
+  esm.sh purge react@19
 
 Arguments:
-  package|url  Package specifier or esm.sh URL to purge
+  specifier   Package to purge on the configured CDN
 
 Options:
   --help, -h   Show help message
@@ -33,11 +35,15 @@ func purgeCommand() error {
 	if len(args) != 1 || strings.TrimSpace(args[0]) == "" {
 		return errors.New(strings.TrimSpace(purgeHelpMessage))
 	}
-	api, err := authenticatedAPI()
+	specifier := strings.TrimSpace(args[0])
+	if _, err := importmap.SpecifierPath(specifier); err != nil {
+		return err
+	}
+	api, err := authenticatedAPI("")
 	if err != nil {
 		return err
 	}
-	body, err := json.Marshal(map[string]string{"url": args[0]})
+	body, err := json.Marshal(map[string]string{"specifier": specifier})
 	if err != nil {
 		return err
 	}

@@ -29,12 +29,12 @@ Client IPs come from the connection by default. Behind a reverse proxy, set `tru
 
 ### Cache Purge
 
-Run `esm.sh login` and `esm.sh purge <package|url>` to refresh a package on your server. Set `ESM_SH_ORIGIN=https://cdn.example.com` in the CLI environment to select your server.
+Set your server with `esm.sh config set cdn https://cdn.example.com`, then run `esm.sh login` and `esm.sh purge <specifier>`.
 
 - An exact version removes its builds, source maps, type declarations, build metadata, and local npm store copy.
 - A bare name, dist-tag, range, date, or GitHub branch only refreshes version resolution. Existing builds are reused if the version has not changed.
 
-The purge API accepts a GitHub login token and a JSON body containing the package URL or specifier. Each GitHub account can make five purge requests per minute. See the [API example](./README.md#purge-cache).
+The purge API accepts a GitHub login token and a JSON body such as `{"specifier":"react@19"}`. Each GitHub account can make five purge requests per minute.
 
 Set the shared credentials in `config.json`.
 

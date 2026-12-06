@@ -39,7 +39,8 @@ func TestCommandExitStatus(t *testing.T) {
 		{args: []string{"tidy"}, err: "index.html not found"},
 		{args: []string{"tidy"}, html: `<script type="importmap">invalid</script>`, err: "invalid importmap script"},
 		{args: []string{"serve", "one", "two"}, err: "Usage: esm.sh serve"},
-		{args: []string{"purge"}, err: "Usage: esm.sh purge [options] <package|url>"},
+		{args: []string{"purge"}, err: "Usage: esm.sh purge [options] <specifier>"},
+		{args: []string{"purge", "https://esm.sh/react@19"}, err: "expected a package specifier"},
 		{args: []string{"whoami", "extra"}, err: "Usage: esm.sh whoami"},
 		{args: []string{"whoami"}, err: "run esm.sh login first"},
 	} {

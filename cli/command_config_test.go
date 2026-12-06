@@ -49,11 +49,10 @@ func TestConfigCommand(t *testing.T) {
 	if err := os.WriteFile(file, []byte("cdnOrigin = https://cdn.example\nfuture = true\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := apiOrigin(); got != "https://cdn.example" || err != nil {
+	if got, err := apiOrigin(""); got != "https://cdn.example" || err != nil {
 		t.Fatal(got, err)
 	}
-	t.Setenv("ESM_SH_ORIGIN", origin)
-	if got, err := apiOrigin(); got != origin || err != nil {
+	if got, err := apiOrigin(origin); got != origin || err != nil {
 		t.Fatal(got, err)
 	}
 	if err := configCommand([]string{"unset", "cdn"}, io.Discard); err != nil {
@@ -67,7 +66,7 @@ func TestConfigCommand(t *testing.T) {
 	if err := configCommand([]string{"set", "cdn", "http://cdn.example"}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := apiOrigin(); err == nil {
+	if _, err := apiOrigin(""); err == nil {
 		t.Fatal("accepted a public HTTP origin for an authenticated command")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 )
 
@@ -24,7 +25,7 @@ func whoamiCommand() error {
 	if len(args) != 0 {
 		return errors.New(strings.TrimSpace(whoamiHelpMessage))
 	}
-	api, err := authenticatedAPI()
+	api, err := authenticatedAPI(os.Getenv("ESM_SH_ORIGIN"))
 	if err != nil {
 		return err
 	}

@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 )
@@ -22,8 +21,7 @@ type apiClient struct {
 	token  string
 }
 
-func apiOrigin() (string, error) {
-	origin := os.Getenv("ESM_SH_ORIGIN")
+func apiOrigin(origin string) (string, error) {
 	if origin == "" {
 		var err error
 		origin, err = configuredCDNOrigin()
@@ -42,8 +40,8 @@ func apiOrigin() (string, error) {
 	return origin, nil
 }
 
-func authenticatedAPI() (apiClient, error) {
-	origin, err := apiOrigin()
+func authenticatedAPI(originOverride string) (apiClient, error) {
+	origin, err := apiOrigin(originOverride)
 	if err != nil {
 		return apiClient{}, err
 	}
