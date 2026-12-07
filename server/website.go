@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -21,6 +22,8 @@ import (
 	"github.com/ije/gox/log"
 	bolt "go.etcd.io/bbolt"
 )
+
+var legacyWebsiteID = regexp.MustCompile(`^[a-z]+(-[a-z]+)*-[a-z0-9]{6,8}$`)
 
 type websiteServer struct {
 	storage  storage.Storage
@@ -37,16 +40,38 @@ func websiteRouter(store storage.Storage, db *websiteDB, logger *log.Logger, nex
 	sites.archives, _ = lru.NewWithEvict(1024, func(_ string, files map[string][]byte) { sites.cached.Add(-archiveSize(files)) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := strings.TrimSuffix(strings.ToLower((&url.URL{Host: r.Host}).Hostname()), ".")
-		// [warning] only app IDs claim the host, so the CDN still works on names like `esm.localhost`.
-		if id, ok := strings.CutSuffix(host, "."+config.WebsiteHost); ok && len(id) <= 63 && website.ValidID.MatchString(id) {
-			w.Header().Set("Cache-Control", ccWebsite)
-			if r.Method != "GET" && r.Method != "HEAD" {
-				w.Header().Set("Allow", "GET, HEAD")
-				writeStatus(w, 405, "method not allowed")
+		if id, ok := strings.CutSuffix(host, "."+config.WebsiteHost); ok && website.ValidID(id) {
+			query := r.URL.Query()
+			version := 0
+			if query.Has("rev") {
+				var err error
+				version, err = strconv.Atoi(query.Get("rev"))
+				if err != nil || version < 1 {
+					version = -1
+				}
+			}
+			record, err := db.get(id, version)
+			// [warning] old-style website hosts must still return 404. Other unregistered hosts may serve the CDN.
+			missing := errors.Is(err, storage.ErrNotFound)
+			if !missing || legacyWebsiteID.MatchString(id) {
+				w.Header().Set("Cache-Control", ccWebsite)
+				switch {
+				case r.Method != "GET" && r.Method != "HEAD":
+					w.Header().Set("Allow", "GET, HEAD")
+					writeStatus(w, 405, "method not allowed")
+				case version < 0:
+					writeStatus(w, 400, "invalid version")
+				case missing:
+					writeStatus(w, 404, "website not found")
+				case errors.Is(err, errWebsiteVersion):
+					writeStatus(w, 404, err.Error())
+				case err != nil:
+					writeStatus(w, 500, "could not read website record")
+				default:
+					sites.serve(w, r, id, record, version > 0)
+				}
 				return
 			}
-			sites.serve(w, r, id)
-			return
 		}
 		if r.Method == "POST" && r.URL.Path == "/deploy" {
 			sites.deploy(w, r, logger)
@@ -61,9 +86,22 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 	if session == nil {
 		return
 	}
+	login := strings.ToLower(session.Login)
+	query := r.URL.Query()
+	name := query.Get("name")
+	if r.ContentLength == 0 || query.Has("name") {
+		if len(login) > 39 || !website.ValidName.MatchString(login) {
+			writeJSONError(w, 400, "GitHub username cannot be used in a website hostname")
+			return
+		}
+	}
+	if query.Has("name") && (!website.ValidName.MatchString(name) || len(login)+1+len(name) > 63) {
+		writeJSONError(w, 400, "use lowercase letters, digits, and single hyphens in the website name and keep the full app ID within 63 characters")
+		return
+	}
 	if r.ContentLength == 0 {
-		id, err := s.db.reserve(session.ID)
-		if errors.Is(err, errWebsiteQuota) {
+		id, err := s.db.reserve(session.ID, login, name)
+		if errors.Is(err, errWebsiteQuota) || errors.Is(err, errWebsiteNameTaken) {
 			writeJSONError(w, 409, err.Error())
 			return
 		}
@@ -115,9 +153,14 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 		writeJSONError(w, 400, err.Error())
 		return
 	}
-	id, _, err := website.AppID(files["index.html"])
+	page, err := website.ParseIndexHTML(files["index.html"])
+	id := page.AppID
 	if err != nil || id == "" {
-		writeJSONError(w, 400, "index.html must contain an appid issued by POST /deploy")
+		writeJSONError(w, 400, "set data-appid on <html> in index.html to the app ID issued by POST /deploy")
+		return
+	}
+	if name != "" && id != login+"-"+name {
+		writeJSONError(w, 409, "the requested website name does not match data-appid in index.html")
 		return
 	}
 	unlock, err := s.locks.LockContext(r.Context(), "publish/"+id)
@@ -177,30 +220,7 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 	writeJSON(w, 201, result)
 }
 
-func (s *websiteServer) serve(w http.ResponseWriter, r *http.Request, id string) {
-	query := r.URL.Query()
-	requested := 0
-	if query.Has("rev") {
-		var err error
-		requested, err = strconv.Atoi(query.Get("rev"))
-		if err != nil || requested < 1 {
-			writeStatus(w, 400, "invalid version")
-			return
-		}
-	}
-	record, err := s.db.get(id, requested)
-	if errors.Is(err, storage.ErrNotFound) {
-		writeStatus(w, 404, "website not found")
-		return
-	}
-	if errors.Is(err, errWebsiteVersion) {
-		writeStatus(w, 404, err.Error())
-		return
-	}
-	if err != nil {
-		writeStatus(w, 500, "could not read website record")
-		return
-	}
+func (s *websiteServer) serve(w http.ResponseWriter, r *http.Request, id string, record websiteRecord, immutable bool) {
 	prefix := fmt.Sprintf("websites/%d/%s/", record.owner, id)
 	version := record.version
 	if version == 0 {
@@ -243,7 +263,7 @@ func (s *websiteServer) serve(w http.ResponseWriter, r *http.Request, id string)
 			return
 		}
 	}
-	website.ServeFiles(w, r, files, version, requested > 0, "", func(ctx context.Context, name string) ([]byte, error) {
+	website.ServeFiles(w, r, files, version, immutable, "", func(ctx context.Context, name string) ([]byte, error) {
 		return s.builtFile(ctx, prefix+strconv.Itoa(version), name, files, version)
 	})
 }

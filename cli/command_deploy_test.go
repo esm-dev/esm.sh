@@ -65,10 +65,17 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			}
 			io.WriteString(w, `{"package":"@scope/pkg","version":"1.2.3"}`)
 		case "/deploy":
+			if got := r.URL.Query().Get("name"); got != "docs-v2" {
+				t.Errorf("deploy name = %q, want docs-v2", got)
+			}
 			if r.ContentLength == 0 {
-				reservations.Add(1)
+				if reservations.Add(1) > 1 {
+					w.WriteHeader(http.StatusConflict)
+					io.WriteString(w, `{"message":"website name is already taken"}`)
+					return
+				}
 				w.WriteHeader(201)
-				io.WriteString(w, `{"appId":"maple-abc012"}`)
+				io.WriteString(w, `{"appId":"test-user-docs-v2"}`)
 				return
 			}
 			uploadSize.Store(r.ContentLength)
@@ -78,12 +85,12 @@ func TestLoginDeployAndPurge(t *testing.T) {
 				w.WriteHeader(400)
 				return
 			}
-			id, _, err := website.AppID(files["index.html"])
-			if id != "maple-abc012" || err != nil {
+			page, err := website.ParseIndexHTML(files["index.html"])
+			if page.AppID != "test-user-docs-v2" || err != nil {
 				t.Error("missing appid", err)
 			}
 			w.WriteHeader(201)
-			json.NewEncoder(w).Encode(map[string]any{"appId": id, "version": version.Add(1), "url": "https://maple-abc012.example/"})
+			json.NewEncoder(w).Encode(map[string]any{"appId": page.AppID, "version": version.Add(1), "url": "https://test-user-docs-v2.example/"})
 		default:
 			t.Error("unexpected request", r.URL)
 			w.WriteHeader(404)
@@ -93,6 +100,9 @@ func TestLoginDeployAndPurge(t *testing.T) {
 	origin := fmt.Sprintf("http://localhost:%d", srv.Listener.Addr().(*net.TCPAddr).Port)
 	for _, command := range []string{"config", "init", "login", "whoami", "deploy", "deploy", "purge"} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", command)
+		if command == "deploy" {
+			cmd.Args = append(cmd.Args, "--name=docs-v2")
+		}
 		if command == "purge" {
 			cmd.Args = append(cmd.Args, "@scope/pkg@1.2.3")
 		}
@@ -136,7 +146,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			t.Fatal("expected only the GitHub username on stdout")
 		}
 		if command == "deploy" {
-			want := fmt.Sprintf("✨ Deployed website to https://maple-abc012.example/ (version %d, %s)\n", version.Load(), formatUploadSize(int(uploadSize.Load())))
+			want := fmt.Sprintf("✨ Deployed website to https://test-user-docs-v2.example/ (version %d, %s)\n", version.Load(), formatUploadSize(int(uploadSize.Load())))
 			if string(output) != want {
 				t.Fatalf("got %q, want %q", output, want)
 			}
@@ -144,6 +154,20 @@ func TestLoginDeployAndPurge(t *testing.T) {
 	}
 	if reservations.Load() != 1 || version.Load() != 2 {
 		t.Fatal(reservations.Load(), version.Load())
+	}
+	newSite := t.TempDir()
+	const source = "<html><title>New website</title></html>"
+	index := filepath.Join(newSite, "index.html")
+	if err := os.WriteFile(index, []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
+	deploy := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", "deploy", "--name=docs-v2", newSite)
+	deploy.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "HOME="+dir, "USERPROFILE="+dir, "ESM_SH_ORIGIN="+origin)
+	if output, err := deploy.CombinedOutput(); err == nil || !bytes.Contains(output, []byte("website name is already taken")) {
+		t.Fatalf("expected a name conflict, got %s (%v)", output, err)
+	}
+	if data, err := os.ReadFile(index); err != nil || string(data) != source || version.Load() != 2 {
+		t.Fatal("a failed reservation changed the new site or published a version", err)
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", "whoami")
 	cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "HOME="+dir, "USERPROFILE="+dir, "ESM_SH_ORIGIN=http://cdn.example")

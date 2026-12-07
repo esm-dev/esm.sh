@@ -3,7 +3,6 @@ package server
 import (
 	"bytes"
 	"context"
-	cryptorand "crypto/rand"
 	_ "embed"
 	"encoding/binary"
 	"errors"
@@ -30,14 +29,15 @@ const websiteDBName = "websites.db"
 var websiteWordsText string
 
 var (
-	websiteWords      = strings.Fields(websiteWordsText)
-	websiteRecords    = []byte("websites")
-	websiteVersions   = []byte("versions")
-	websiteMeta       = []byte("meta")
-	pendingBackup     = []byte("pendingBackup")
-	errWebsiteVersion = errors.New("version not found")
-	errWebsiteQuota   = errors.New("each account can create up to 100 websites")
-	errWebsiteStorage = errors.New("each account can store up to 1 GiB of website deployments")
+	websiteWords        = strings.Fields(websiteWordsText)
+	websiteRecords      = []byte("websites")
+	websiteVersions     = []byte("versions")
+	websiteMeta         = []byte("meta")
+	pendingBackup       = []byte("pendingBackup")
+	errWebsiteVersion   = errors.New("version not found")
+	errWebsiteQuota     = errors.New("each account can create up to 100 websites")
+	errWebsiteNameTaken = errors.New("website name is already taken")
+	errWebsiteStorage   = errors.New("each account can store up to 1 GiB of website deployments")
 )
 
 type websiteRecord struct {
@@ -159,7 +159,7 @@ func openWebsiteDB(dir string, store storage.Storage, logger *log.Logger) (*webs
 		}
 		for _, key := range keys {
 			id := strings.TrimPrefix(key, "websites/apps/")
-			if !website.ValidID.MatchString(id) {
+			if !website.ValidID(id) {
 				logger.Warnf("skip stored website %q: invalid ID", id)
 				continue
 			}
@@ -417,13 +417,29 @@ func (db *websiteDB) get(id string, version int) (record websiteRecord, err erro
 	return
 }
 
-func (db *websiteDB) reserve(uid int64) (string, error) {
+func (db *websiteDB) reserve(uid int64, login, name string) (string, error) {
 	var id string
 	err := db.update(func(tx *bolt.Tx) error {
+		sites := tx.Bucket(websiteRecords)
+		if name != "" {
+			id = login + "-" + name
+			if sites.Get([]byte(id)) != nil {
+				return errWebsiteNameTaken
+			}
+			return (websiteRecord{owner: uid}).save(tx, id, true)
+		}
 		for {
-			id = websiteWords[rand.IntN(len(websiteWords))] + "-" + strings.ToLower(cryptorand.Text()[:6])
-			if tx.Bucket(websiteRecords).Get([]byte(id)) == nil {
-				return (websiteRecord{owner: uid}).save(tx, id, true)
+			first, second := websiteWords[rand.IntN(len(websiteWords))], websiteWords[rand.IntN(len(websiteWords))]
+			base := login + "-" + first + "-" + second
+			if first == second || len(base)+len("-100") > 63 {
+				continue
+			}
+			id = base
+			for index := 1; len(id) <= 63; index++ {
+				if sites.Get([]byte(id)) == nil {
+					return (websiteRecord{owner: uid}).save(tx, id, true)
+				}
+				id = base + "-" + strconv.Itoa(index)
 			}
 		}
 	})

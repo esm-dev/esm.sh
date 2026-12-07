@@ -50,6 +50,10 @@ Options:
   --help, -h            Display this help message
 ```
 
+### Name a website
+
+On the first deploy, run `esm.sh deploy --name=docs` to use `<github-username>-docs`. Omit `--name` to generate a name from two different words. Run `esm.sh deploy` again to update the same website.
+
 ### Choose a CDN
 
 Run `esm.sh config set cdn <origin>` to change the cdn origin. Default is `https://esm.sh`.

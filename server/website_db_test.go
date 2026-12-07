@@ -21,19 +21,53 @@ import (
 )
 
 func TestWebsiteWords(t *testing.T) {
-	if len(websiteWords) == 0 {
-		t.Fatal("empty website word list")
+	if len(websiteWords) < 2 {
+		t.Fatal("website names need at least two distinct words")
 	}
 	seen := make(map[string]bool, len(websiteWords))
 	for _, word := range websiteWords {
-		id := word + "-abc234"
-		if len(id) > 63 || !website.ValidID.MatchString(id) {
+		if !website.ValidName.MatchString(word) || strings.Contains(word, "-") {
 			t.Errorf("invalid website word %q", word)
 		}
 		if seen[word] {
 			t.Errorf("duplicate website word %q", word)
 		}
 		seen[word] = true
+	}
+}
+
+func TestWebsiteIDCollisions(t *testing.T) {
+	store, _, logger := newPurgeTestEnv(t)
+	db, err := openWebsiteDB(t.TempDir(), store, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.close()
+	words := websiteWords
+	websiteWords = []string{"oak", "ash"}
+	defer func() { websiteWords = words }()
+	login := strings.Repeat("a", 39)
+	for _, name := range []string{"oak-ash", "ash-oak"} {
+		if _, err := db.reserve(42, login, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	counts := make(map[string]int)
+	for range 10 {
+		id, err := db.reserve(42, login, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pair := strings.TrimPrefix(id, login+"-")
+		i := strings.LastIndexByte(pair, '-')
+		if i < 0 || (pair[:i] != "oak-ash" && pair[:i] != "ash-oak") {
+			t.Fatalf("unexpected generated ID %q", id)
+		}
+		pair = pair[:i]
+		counts[pair]++
+		if want := fmt.Sprintf("%s-%s-%d", login, pair, counts[pair]); id != want {
+			t.Fatalf("got %q, want %q", id, want)
+		}
 	}
 }
 
@@ -78,7 +112,7 @@ func TestWebsiteDBBackup(t *testing.T) {
 			}
 		}()
 		defer releaseUpload()
-		id, err := db.reserve(42)
+		id, err := db.reserve(42, "user", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -273,7 +307,7 @@ func TestWebsiteDBRecoverPendingBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := db.reserve(27)
+	id, err := db.reserve(27, "user", "")
 	if err != nil {
 		t.Fatal(err)
 	}

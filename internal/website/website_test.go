@@ -41,15 +41,31 @@ func TestArchiveLimits(t *testing.T) {
 }
 
 func TestAppID(t *testing.T) {
-	for _, src := range []string{`<meta name="appid" content="maple-abc012">`, `<META CONTENT="maple-abc012" NAME="appid">`, `<meta name="appid" name="maple-abc012">`} {
-		id, _, err := AppID([]byte(src))
-		if err != nil || id != "maple-abc012" {
-			t.Fatal(id, err)
+	const id = "maple-abc012"
+	for _, src := range []string{`<html data-appid="maple-abc012">`, `<!DOCTYPE html><!--page--><HTML LANG=en DATA-APPID='maple-abc012'>`, `<html data-appid=maple-abc012 DATA-APPID=lake-abc012>`} {
+		index, err := ParseIndexHTML([]byte(src))
+		if err != nil || index.AppID != id {
+			t.Fatal(index.AppID, err)
 		}
 	}
-	for _, src := range []string{`<meta name="appid" content="mine">`, `<meta name="appid" content="maple-abc012"><meta name="appid" content="lake-abc012">`} {
-		if _, _, err := AppID([]byte(src)); err == nil {
-			t.Fatal("accepted invalid appid")
+	for _, src := range []string{`<html data-appid>`, `<html data-appid=mine>`, `<meta name="appid" content="mine">`, `<meta name=appid content=maple-abc012><meta name=appid content=lake-abc012>`} {
+		if _, err := ParseIndexHTML([]byte(src)); err == nil {
+			t.Errorf("accepted invalid appid in %s", src)
+		}
+	}
+	for _, tc := range []struct{ src, legacy, want string }{
+		{`<HTML lang="en" title="a>b">`, "", `<HTML data-appid="maple-abc012" lang="en" title="a>b">`},
+		{"\ufeff<!DOCTYPE html>\n<head></head>", "", "\ufeff<!DOCTYPE html>\n" + `<html data-appid="maple-abc012"><head></head>`},
+		{`<body data-appid="lake-abc012"><template><html data-appid="lake-abc012"></template>`, "", `<html data-appid="maple-abc012"><body data-appid="lake-abc012"><template><html data-appid="lake-abc012"></template>`},
+		{`<html lang=en><head><META CONTENT="maple-abc012" NAME="appid"></head>`, id, `<html data-appid="maple-abc012" lang=en><head></head>`},
+		{`<meta name="appid" name="maple-abc012"><p>Hello</p>`, id, `<html data-appid="maple-abc012"><p>Hello</p>`},
+	} {
+		index, err := ParseIndexHTML([]byte(tc.src))
+		if err != nil || index.AppID != "" || index.LegacyAppID != tc.legacy {
+			t.Fatalf("parse %q: %+v, %v", tc.src, index, err)
+		}
+		if got := string(index.WithAppID([]byte(tc.src), id)); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
 		}
 	}
 }

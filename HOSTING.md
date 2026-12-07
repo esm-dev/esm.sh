@@ -70,6 +70,8 @@ Keep login and API responses out of the CDN cache with the [cache bypass rule](#
 
 ## Website hosting
 
+Run `esm.sh deploy --name=docs` to publish a new website as `<github-username>-docs`. Names can contain lowercase letters, digits, and single hyphens between words. The full app ID can be up to 63 characters. With no name, the server picks two different words, such as `octocat-maple-fern`. If that ID is taken, it tries `octocat-maple-fern-1`, then `octocat-maple-fern-2`. Later deploys reuse the ID saved in `index.html`.
+
 Point wildcard DNS for `*.<websiteHost>` at the server and terminate TLS for that wildcard at your proxy. Use a separate domain for user websites and forward the original Host header. Configure GitHub OAuth as above. Deployments purge the website hostname in the configured Cloudflare zone.
 
 The server keeps website owners, account quotas, and every published deployment version in `<workDir>/websites.db`. It backs up this database to the storage key `websites.db` one second after the last creation or deployment. On startup it uses the local database if present, or restores the backup. Website requests look up the app locally and fetch its versioned archive on a cache miss.
@@ -80,15 +82,15 @@ For local development, set `ESM_SH_ORIGIN=http://localhost:8080` in the CLI envi
 
 ### Deploy API
 
-Use the bearer token from `esm.sh login`. It expires 30 days after sign-in. An empty request reserves an app ID. Add the ID to `index.html` as `<meta name="appid" content="APP_ID">` and upload the gzipped tar archive. Archive paths are relative to the website root.
+Use the bearer token from `esm.sh login`. It expires 30 days after sign-in. An empty POST reserves an app ID. Add `?name=docs` to request a specific name. A taken name returns HTTP 409. Set `data-appid` on the opening `<html>` tag in `index.html` (for example, `<html data-appid="octocat-docs">`) and upload the gzipped tar archive. Archive paths are relative to the website root.
 
 ```sh
-curl -X POST -H "Authorization: Bearer $SESSION" "$ORIGIN/deploy"
-# {"appId":"maple-abc234"}
+curl -X POST -H "Authorization: Bearer $SESSION" "$ORIGIN/deploy?name=docs"
+# {"appId":"octocat-docs"}
 
 curl -H "Authorization: Bearer $SESSION" -H "Content-Type: application/gzip" \
   --data-binary @site.tgz "$ORIGIN/deploy"
-# {"appId":"maple-abc234","version":1,"url":"https://maple-abc234.sites.example.net/"}
+# {"appId":"octocat-docs","version":1,"url":"https://octocat-docs.sites.example.net/"}
 ```
 
 ## Run the Server Locally

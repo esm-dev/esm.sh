@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"flag"
 	"fmt"
 	"net/http"
 	"os"
@@ -18,15 +19,25 @@ Usage: esm.sh deploy [options] [directory]
 Examples:
   esm.sh login
   esm.sh deploy ./blog
+  esm.sh deploy --name=blog ./blog
 
 Arguments:
   directory   Website directory containing index.html (default: current directory)
 
 Options:
-  --help, -h  Show help message
+  --name=<website-name>  Use this name after your GitHub username
+  --help, -h             Show help message
 `
 
 func deployCommand() error {
+	endpoint := "deploy"
+	flag.Func("name", "website name", func(name string) error {
+		if !website.ValidName.MatchString(name) {
+			return errors.New("use lowercase letters, digits, and single hyphens between words")
+		}
+		endpoint = "deploy?name=" + name
+		return nil
+	})
 	args, help := parseCommandFlags(deployHelpMessage)
 	if help {
 		fmt.Print(deployHelpMessage)
@@ -54,7 +65,7 @@ func deployCommand() error {
 		return err
 	}
 	index := files["index.html"]
-	id, insert, err := website.AppID(index)
+	page, err := website.ParseIndexHTML(index)
 	if err != nil {
 		return err
 	}
@@ -64,21 +75,21 @@ func deployCommand() error {
 		URL     string
 		Warning string
 	}
-	if id == "" {
-		if err := api.post("deploy", nil, "", http.StatusCreated, &out); err != nil {
-			return err
+	if page.AppID == "" {
+		id := page.LegacyAppID
+		if id == "" {
+			if err := api.post(endpoint, nil, "", http.StatusCreated, &out); err != nil {
+				return err
+			}
+			id = out.AppID
+			if !website.ValidID(id) {
+				return errors.New("server returned an invalid appid")
+			}
 		}
-		if !website.ValidID.MatchString(out.AppID) || len(out.AppID) > 63 {
-			return errors.New("server returned an invalid appid")
-		}
-		tag := []byte("\n<meta name=\"appid\" content=\"" + out.AppID + "\">\n")
-		if size+int64(len(tag)) > website.MaxSize {
+		updated := page.WithAppID(index, id)
+		if size+int64(len(updated)-len(index)) > website.MaxSize {
 			return errors.New("website exceeds 50 MiB with appid")
 		}
-		updated := make([]byte, 0, len(index)+len(tag))
-		updated = append(updated, index[:insert]...)
-		updated = append(updated, tag...)
-		updated = append(updated, index[insert:]...)
 		// [warning] preserve the issued ID locally before uploading so a failed deploy can be retried.
 		info, err := root.Stat("index.html")
 		if err != nil {
@@ -101,7 +112,7 @@ func deployCommand() error {
 		return err
 	}
 	uploadSize := archive.Len()
-	if err := api.post("deploy", archive, "application/gzip", http.StatusCreated, &out); err != nil {
+	if err := api.post(endpoint, archive, "application/gzip", http.StatusCreated, &out); err != nil {
 		return err
 	}
 	if out.Warning != "" {

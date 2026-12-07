@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -35,7 +36,7 @@ func TestWebsiteDeployment(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, r.URL.RequestURI()) })
 	router := websiteRouter(store, db, logger, next)
 	token := func(id int64) string {
-		return signGitHubSession(&githubSession{ID: id, Login: "user", ExpiresAt: time.Now().Add(time.Hour).Unix()})
+		return signGitHubSession(&githubSession{ID: id, Login: fmt.Sprintf("Git-User%d", id), ExpiresAt: time.Now().Add(time.Hour).Unix()})
 	}
 	call := func(method, url, session string, body io.Reader) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, url, body)
@@ -56,13 +57,31 @@ func TestWebsiteDeployment(t *testing.T) {
 			}
 		}
 	}
-	reserve := call("POST", "/deploy", token(42), nil)
+	if res := call("GET", "http://unknown-abc123.local/react", "", nil); res.Code != 404 {
+		t.Fatal(res.Code, res.Body)
+	}
+	for _, name := range []string{"", "docs.v2", "-docs", "docs--v2", strings.Repeat("x", 53)} {
+		if res := call("POST", "/deploy?name="+name, token(42), nil); res.Code != 400 {
+			t.Fatalf("invalid name %q: %d %s", name, res.Code, res.Body)
+		}
+	}
+	reserve := call("POST", "/deploy?name=docs-v2", token(42), nil)
 	var site struct{ AppID string }
-	if err := json.Unmarshal(reserve.Body.Bytes(), &site); reserve.Code != 201 || err != nil || !website.ValidID.MatchString(site.AppID) {
+	if err := json.Unmarshal(reserve.Body.Bytes(), &site); reserve.Code != 201 || err != nil || site.AppID != "git-user42-docs-v2" {
 		t.Fatal(reserve.Body.String(), err)
 	}
-	if _, hash, _ := strings.Cut(site.AppID, "-"); len(hash) != 6 {
-		t.Fatalf("expected a six-character hash in app ID %q", site.AppID)
+	if res := call("POST", "/deploy?name=docs-v2", token(42), nil); res.Code != 409 {
+		t.Fatal(res.Code, res.Body)
+	}
+	res := call("POST", "/deploy", token(7), nil)
+	var generated struct{ AppID string }
+	if err := json.Unmarshal(res.Body.Bytes(), &generated); res.Code != 201 || err != nil {
+		t.Fatal(res.Code, res.Body, err)
+	}
+	pair, ok := strings.CutPrefix(generated.AppID, "git-user7-")
+	first, second, hasSecond := strings.Cut(pair, "-")
+	if !ok || !hasSecond || first == second || !slices.Contains(websiteWords, first) || !slices.Contains(websiteWords, second) {
+		t.Fatalf("invalid generated app ID %q", generated.AppID)
 	}
 	var purges atomic.Int32
 	cf := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -80,7 +99,7 @@ func TestWebsiteDeployment(t *testing.T) {
 	config.CloudflareZoneID, config.CloudflareAPIToken = "zone", "token"
 	url := "http://" + site.AppID + ".local:8080"
 	files := map[string][]byte{
-		"index.html": []byte(`<!DOCTYPE html><head><meta name="appid" content="` + site.AppID + `"><script type="importmap">{"imports":{"entry":"./main.ts","react/jsx-runtime":"https://esm.sh/react@19/jsx-runtime"}}</script></head><script type="module" src="./main.ts?x=1#ok"></script><link href="/style.css" rel="stylesheet"><script src="https://esm.sh/external.js"></script>`),
+		"index.html": []byte(`<!DOCTYPE html><html data-appid="` + site.AppID + `"><head><script type="importmap">{"imports":{"entry":"./main.ts","react/jsx-runtime":"https://esm.sh/react@19/jsx-runtime"}}</script></head><script type="module" src="./main.ts?x=1#ok"></script><link href="/style.css" rel="stylesheet"><script src="https://esm.sh/external.js"></script></html>`),
 		"main.ts":    []byte(`import "./dep.js";console.log("one" as string)`), "dep.js": []byte("export {}"),
 		"Button.tsx": []byte(`export function Button() { return <button>ok</button> }`),
 		"about.html": []byte("original page"), "404.html": []byte("missing"), "style.css": []byte(".ok{}"), "pic.png": {1, 2, 3},
@@ -99,6 +118,19 @@ func TestWebsiteDeployment(t *testing.T) {
 		}
 		return call("POST", "/deploy", token(id), data)
 	}
+	archive, err := website.Archive(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := call("POST", "/deploy?name=different", token(42), archive); res.Code != 409 {
+		t.Fatal(res.Code, res.Body)
+	}
+	index := files["index.html"]
+	files["index.html"] = []byte(`<meta name="appid" content="` + site.AppID + `">`)
+	if res := publish(42); res.Code != 400 {
+		t.Fatal(res.Code, res.Body.String())
+	}
+	files["index.html"] = index
 	if res := publish(7); res.Code != 403 {
 		t.Fatal(res.Code, res.Body.String())
 	}
@@ -123,6 +155,7 @@ func TestWebsiteDeployment(t *testing.T) {
 		}
 	}
 	checkRoutes([]route{
+		{"/", 200, `<html data-appid="` + site.AppID + `">`, ccWebsite},
 		{"/", 200, "rev=1&amp;x=1#ok", ccWebsite}, {"/", 200, `src="https://esm.sh/external.js"`, ccWebsite},
 		{"/", 200, `"entry":"./main.ts?rev=1"`, ccWebsite},
 		{"/main.ts?rev=1", 200, "./dep.js?rev=1", ccImmutable}, {"/style.css?rev=1", 200, ".ok{}", ccImmutable},
