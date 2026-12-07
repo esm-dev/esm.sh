@@ -29,7 +29,7 @@ func TestConfigCommand(t *testing.T) {
 		{"unset cdn", "", false}, {"list", "", false},
 		{"set cdn " + origin, "", false}, {"unset cdnOrigin", "", false},
 		{"unset cdn", "", false}, {"", "", false},
-		{"set cdn invalid", "", false}, {"list", "cdn = https://esm.sh\n", false},
+		{"set cdn invalid", "", true}, {"list", "", false},
 		{"set other value", "", true}, {"unset unknown", "", true}, {"unset cdn extra", "", true},
 		{"set cdn", "", true}, {"list extra", "", true},
 	} {

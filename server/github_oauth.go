@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -28,11 +29,12 @@ var (
 	githubOAuthAuthorizeURL = "https://github.com/login/oauth/authorize"
 	githubOAuthTokenURL     = "https://github.com/login/oauth/access_token"
 	githubUserAPIURL        = "https://api.github.com/user"
-	cliLogins               = expirable.NewLRU[string, *cliLogin](1024, nil, 10*time.Minute)
+	cliLogins               = expirable.NewLRU[string, *cliLogin](0, nil, 10*time.Minute)
 )
 
 type cliLogin struct {
 	secret  string
+	code    string
 	mu      sync.Mutex
 	done    bool
 	session *githubSession
@@ -110,9 +112,13 @@ func cliLoginToken(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.URL.Query().Get("id")
 	if id == "" {
-		id, secret := rand.Text(), rand.Text()
-		cliLogins.Add(id, &cliLogin{secret: secret})
-		writeJSON(w, http.StatusCreated, map[string]string{"id": id, "secret": secret})
+		if !rateAllowed("cli-login:"+remoteIP(r), 10) {
+			writeJSONError(w, http.StatusTooManyRequests, "too many login attempts, please try again later")
+			return
+		}
+		id, secret, code := rand.Text(), rand.Text(), rand.Text()[:8]
+		cliLogins.Add(id, &cliLogin{secret: secret, code: code})
+		writeJSON(w, http.StatusCreated, map[string]string{"id": id, "secret": secret, "code": code[:4] + "-" + code[4:]})
 		return
 	}
 	attempt, ok := cliLogins.Get(id)
@@ -145,7 +151,7 @@ func cliLoginToken(w http.ResponseWriter, r *http.Request) {
 func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "same-origin")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' "+githubOAuthAuthorizeURL)
 	if r.Header.Get("Authorization") != "" {
 		if session := requireGitHubLogin(w, r); session != nil {
 			writeJSON(w, http.StatusOK, session)
@@ -169,12 +175,24 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger
 		}
 		if query.Has("session") {
 			id := query.Get("session")
-			if _, ok := cliLogins.Peek(id); !ok {
+			attempt, ok := cliLogins.Peek(id)
+			if !ok {
 				writeStatus(w, http.StatusGone, "Login expired. Run esm.sh login again.")
 				return
 			}
 			if site := r.Header.Get("Sec-Fetch-Site"); site == "cross-site" || site == "same-site" {
 				writeStatus(w, http.StatusForbidden, "Open the login link from your terminal.")
+				return
+			}
+			// [warning] the code binds this browser to the terminal that ran `esm.sh login`, so a shared link cannot steal a token.
+			if !query.Has("user_code") {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				fmt.Fprintf(w, `<!DOCTYPE html><title>esm.sh login</title><form action="/auth"><p>Enter the code shown by <code>esm.sh login</code> in your terminal.</p><p><strong>Never enter a code that someone else sent you.</strong></p><input type="hidden" name="session" value="%s"><input name="user_code" placeholder="XXXX-XXXX" autocomplete="off" autofocus required> <button>Continue</button></form>`, html.EscapeString(id))
+				return
+			}
+			code := strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(query.Get("user_code")))
+			if !hmac.Equal([]byte(code), []byte(attempt.code)) {
+				writeStatus(w, http.StatusForbidden, "Wrong code. Go back and try again.")
 				return
 			}
 			params.Set("prompt", "select_account")

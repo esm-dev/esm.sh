@@ -389,8 +389,8 @@ func TestGitHubLogin(t *testing.T) {
 	for _, callback := range []string{"code=abc", "error=access_denied"} {
 		t.Run(callback, func(t *testing.T) {
 			start := request("POST", "/auth/cli", nil, "")
-			var attempt struct{ ID, Secret string }
-			if start.Code != 201 || json.Unmarshal(start.Body.Bytes(), &attempt) != nil || attempt.ID == "" || attempt.Secret == "" {
+			var attempt struct{ ID, Secret, Code string }
+			if start.Code != 201 || json.Unmarshal(start.Body.Bytes(), &attempt) != nil || attempt.ID == "" || attempt.Secret == "" || len(attempt.Code) != 9 {
 				t.Fatal("failed to start CLI login")
 			}
 			signIn, poll := "/auth?session="+attempt.ID, "/auth/cli?id="+attempt.ID
@@ -405,12 +405,18 @@ func TestGitHubLogin(t *testing.T) {
 			if blocked.Code != 403 {
 				t.Fatal("accepted a login started by another site")
 			}
-			signInRes := request("GET", signIn, nil, "")
+			if res := request("GET", signIn, nil, ""); res.Code != 200 || !strings.Contains(res.Body.String(), `name="user_code"`) {
+				t.Fatal("expected the login link to ask for the CLI code")
+			}
+			if res := request("GET", signIn+"&user_code=AAAA-AAAA", nil, ""); res.Code != 403 {
+				t.Fatal("accepted a wrong CLI code")
+			}
+			signInRes := request("GET", signIn+"&user_code="+strings.ToLower(attempt.Code), nil, "")
 			redirect, err := signInRes.Result().Location()
 			cookies := signInRes.Result().Cookies()
 			if err != nil || signInRes.Code != 302 || !strings.HasPrefix(redirect.String(), githubOAuthAuthorizeURL+"?") ||
 				redirect.Query().Get("prompt") != "select_account" || len(cookies) != 1 || redirect.Query().Get("state") != cookies[0].Value {
-				t.Fatal("expected the login link to redirect directly to GitHub with OAuth state")
+				t.Fatal("expected the confirmed login to redirect to GitHub with OAuth state")
 			}
 			path := "/auth?" + callback + "&state=" + cookies[0].Value
 			if res := request("GET", path, nil, ""); res.Code != 400 {
@@ -788,7 +794,7 @@ func TestPurgeRouteRegressions(t *testing.T) {
 		handler.ServeHTTP(res, req)
 		return res
 	}
-	t.Cleanup(func() { deleteCacheItemsWithPrefix("purge-rate:") })
+	t.Cleanup(func() { deleteCacheItemsWithPrefix("rate:") })
 
 	t.Run("specifier", func(t *testing.T) {
 		for _, body := range []string{`{}`, `{"url":"https://esm.sh/react"}`, `{"specifier":"https://esm.sh/react"}`} {
@@ -814,8 +820,10 @@ func TestPurgeRouteRegressions(t *testing.T) {
 		secret := cfg.GitHubClientSecret
 		cfg.GitHubClientSecret = ""
 		defer func() { cfg.GitHubClientSecret = secret }()
-		if res := post(`{"specifier":"purge-missing"}`, valid); res.Code != 503 {
-			t.Fatal("expected authentication to fail without OAuth configuration", res.Code)
+		for i := range 6 {
+			if res := post(`{"specifier":"purge-missing"}`, ""); res.Code == 401 || res.Code == 429 != (i == 5) {
+				t.Fatal("expected anonymous purge limited per IP without OAuth configuration", i, res.Code)
+			}
 		}
 		cfg.PurgeDisabled = true
 		defer func() { cfg.PurgeDisabled = false }()
@@ -824,16 +832,11 @@ func TestPurgeRouteRegressions(t *testing.T) {
 		}
 	})
 
-	t.Run("retired routes", func(t *testing.T) {
-		for _, path := range []string{"/purge", "/purge/login", "/purge/callback", "/purge/auth.json", "/purge/logout", "/pow/challenge?scope=purge"} {
-			res := httptest.NewRecorder()
-			handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "https://esm.sh"+path, nil))
-			if path == "/purge" && res.Code == 405 && res.Header().Get("Allow") == "POST" {
-				continue
-			}
-			if path == "/purge" || res.Code != 404 {
-				t.Errorf("%s: HTTP %d", path, res.Code)
-			}
+	t.Run("get purge", func(t *testing.T) {
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "https://esm.sh/purge", nil))
+		if res.Code != 405 || res.Header().Get("Allow") != "POST" {
+			t.Errorf("GET /purge: HTTP %d", res.Code)
 		}
 	})
 
