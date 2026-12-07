@@ -42,6 +42,7 @@ func TestLocalWebsite(t *testing.T) {
 	check("POST", "/", 405, "method not allowed")
 	check("GET", "/.private.json", 404, "Missing")
 	check("GET", "/missing", 404, "Missing")
+	check("GET", "/@hmr", 404, "Missing")
 	if err := os.WriteFile(filepath.Join(dir, "404.html"), []byte("@index.html"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -50,6 +51,10 @@ func TestLocalWebsite(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("GET", "/app.ts?version=1", 200, "123")
+	s = NewHandler(Config{AppDir: dir, Dev: true})
+	check("GET", "/", 200, `from "/@hmr"`)
+	check("GET", "/@hmr", 200, "function watchFiles")
+	check("GET", "/app.ts", 200, "//# sourceMappingURL=data:application/json;base64,")
 }
 
 func TestCompilerUsesPinnedDeno(t *testing.T) {
@@ -75,7 +80,7 @@ func TestCompilerUsesPinnedDeno(t *testing.T) {
 	if err := os.WriteFile(binary, []byte(script), 0755); err != nil {
 		t.Fatal(err)
 	}
-	lang, code, err := loadCompiler(t.Context(), "svelte", "5", "app.svelte", "")
+	lang, code, err := NewHandler(Config{}).loadCompiler(t.Context(), "svelte", "5", "app.svelte", "")
 	if err != nil || lang != "js" || code != "pinned" {
 		t.Fatalf("got lang=%q code=%q err=%v", lang, code, err)
 	}

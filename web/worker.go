@@ -17,7 +17,7 @@ import (
 	"github.com/esm-dev/esm.sh/internal/website"
 )
 
-func loadCompiler(ctx context.Context, compiler, version, filename, code string) (string, string, error) {
+func (s *Handler) loadCompiler(ctx context.Context, compiler, version, filename, code string) (string, string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		return "", "", err
@@ -38,6 +38,9 @@ func loadCompiler(ctx context.Context, compiler, version, filename, code string)
 		imports["@esm.sh/vue-compiler"] = "npm:@esm.sh/vue-compiler@1.0.1"
 	case "tailwindcss":
 		script = website.TailwindLoader
+		if s.config.Dev {
+			imports["@jridgewell/gen-mapping"] = "npm:@jridgewell/gen-mapping@0.3.13"
+		}
 		for _, subpath := range []string{"", "/index.css", "/theme.css", "/preflight.css", "/utilities.css"} {
 			imports["tailwindcss"+subpath] = "npm:tailwindcss@" + version + subpath
 		}
@@ -53,6 +56,9 @@ func loadCompiler(ctx context.Context, compiler, version, filename, code string)
 	module := "data:text/javascript;base64," + base64.StdEncoding.EncodeToString([]byte(script))
 	cmd := exec.CommandContext(ctx, binary, "run", "--no-config", "--no-lock", "--no-prompt", "--quiet", "--node-modules-dir=none",
 		"--import-map=data:application/json;base64,"+base64.StdEncoding.EncodeToString(im), module, filename)
+	if s.config.Dev {
+		cmd.Args = append(cmd.Args, "--dev")
+	}
 	cmd.Stdin = strings.NewReader(code)
 	cmd.Env = append(os.Environ(), "DENO_NO_UPDATE_CHECK=1", "DENO_NO_PACKAGE_JSON=1")
 	var stderr bytes.Buffer

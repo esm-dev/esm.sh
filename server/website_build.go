@@ -39,7 +39,7 @@ func (s *websiteServer) builtFile(ctx context.Context, release, name string, fil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	data, err := website.Build(ctx, name, files, version, config.Minify, loadWebsiteCompiler)
+	data, err := website.Build(ctx, name, files, version, website.TransformOptions{Minify: config.Minify}, loadWebsiteCompiler)
 	if err != nil {
 		return nil, err
 	}

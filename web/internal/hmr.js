@@ -166,6 +166,10 @@ export function watchFiles(entry, files) {
   const hot = createHotContext(entry);
   for (const file of files) {
     const pathname = "/" + file;
+    if (!file.endsWith(".css")) {
+      if (!watchers.has(pathname)) hot.watch(pathname, reload);
+      continue;
+    }
     hot.watch(pathname, () => {
       const link = [...document.querySelectorAll("link[rel=stylesheet]")].find(el => new URL(el.href).pathname === pathname);
       if (link) {

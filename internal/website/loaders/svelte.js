@@ -10,7 +10,8 @@ try {
     sourceCode += text;
   }
   const { js } = compile(sourceCode, { filename: Deno.args[0], css: "injected" });
-  await write("1\n" + js.code);
+  const map = Deno.args[1] === "--dev" ? "\n//# sourceMappingURL=" + js.map.toUrl() : "";
+  await write("1\n" + js.code + map);
 } catch (err) {
   await write("0\n" + err.message);
 }

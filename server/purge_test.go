@@ -393,23 +393,30 @@ func TestGitHubLogin(t *testing.T) {
 			if start.Code != 201 || json.Unmarshal(start.Body.Bytes(), &attempt) != nil || attempt.ID == "" || attempt.Secret == "" {
 				t.Fatal("failed to start CLI login")
 			}
-			signIn, poll := "/auth?session="+attempt.ID, "/auth/cli?id="+attempt.ID
+			signIn, poll := "/auth/"+attempt.ID, "/auth/cli?id="+attempt.ID
 			bearer := "Bearer " + attempt.Secret
 			if res := request("POST", poll, nil, bearer); res.Code != 200 || !strings.Contains(res.Body.String(), `"pending":true`) {
 				t.Fatal("login should be pending")
 			}
-			crossSite := httptest.NewRequest("GET", "https://esm.sh"+signIn, nil)
-			crossSite.Header.Set("Sec-Fetch-Site", "cross-site")
+			link := httptest.NewRequest("GET", "https://esm.sh"+signIn, nil)
+			link.Header.Set("Sec-Fetch-User", "?1")
+			link.Header.Set("Sec-Fetch-Site", "cross-site")
 			blocked := httptest.NewRecorder()
-			handler.ServeHTTP(blocked, crossSite)
+			handler.ServeHTTP(blocked, link)
 			if blocked.Code != 403 {
 				t.Fatal("accepted a login started by another site")
 			}
-			signInRes := request("GET", signIn, nil, "")
+			fallback := request("GET", signIn, nil, "")
+			if redirect, err := fallback.Result().Location(); err != nil || redirect.Query().Get("prompt") != "select_account" {
+				t.Fatal("expected account selection without browser navigation headers")
+			}
+			link.Header.Set("Sec-Fetch-Site", "none")
+			signInRes := httptest.NewRecorder()
+			handler.ServeHTTP(signInRes, link)
 			redirect, err := signInRes.Result().Location()
 			cookies := signInRes.Result().Cookies()
 			if err != nil || signInRes.Code != 302 || !strings.HasPrefix(redirect.String(), githubOAuthAuthorizeURL+"?") ||
-				redirect.Query().Get("prompt") != "select_account" || len(cookies) != 1 || redirect.Query().Get("state") != cookies[0].Value {
+				redirect.Query().Has("prompt") || len(cookies) != 1 || redirect.Query().Get("state") != cookies[0].Value {
 				t.Fatal("expected the login link to redirect directly to GitHub with OAuth state")
 			}
 			path := "/auth?" + callback + "&state=" + cookies[0].Value

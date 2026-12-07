@@ -38,7 +38,7 @@ func NeedsBuild(name string, source []byte) bool {
 	return (IsModule(ext) && ext != ".js" && ext != ".mjs") || (ext == ".css" && tailwindImport.Match(source))
 }
 
-func Build(ctx context.Context, name string, files map[string][]byte, version int, minify bool, load Loader) ([]byte, error) {
+func Build(ctx context.Context, name string, files map[string][]byte, version int, options TransformOptions, load Loader) ([]byte, error) {
 	ext := path.Ext(name)
 	var err error
 	var code string
@@ -87,7 +87,11 @@ func Build(ctx context.Context, name string, files map[string][]byte, version in
 				return nil, err
 			}
 		}
-		result, e := Transform(TransformOptions{Filename: name, Lang: lang, Code: code, Minify: minify}, im, version, esbuild.ESNext)
+		options.Filename, options.Lang, options.Code = name, lang, code
+		if options.SourceMap == "inline" {
+			options.Filename = path.Base(name)
+		}
+		result, e := Transform(options, im, version, esbuild.ESNext)
 		err = e
 		if err == nil {
 			code = result.Code

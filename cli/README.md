@@ -60,7 +60,7 @@ esm.sh init myapp --template preact --style tailwindcss --typescript
 cd myapp
 ```
 
-Run `esm.sh serve` in the site directory and open `http://localhost:3000`. You can also run `esm.sh serve myapp --port 4000` from its parent. Local requests always use your current files, including requests with `?version=N`. Press Ctrl+C to stop the preview.
+Run `esm.sh serve` in the site directory and open `http://localhost:3000`. Add `--dev` or `-D` for hot reload and inline source maps. You can also run `esm.sh serve myapp --port 4000` from its parent. Local requests always use your current files, including requests with `?version=N`. Press Ctrl+C to stop the preview.
 
 To deploy, run these commands in the directory that contains your `index.html`.
 

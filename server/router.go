@@ -492,12 +492,17 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			return
 
 		case "/auth":
-			githubOAuthLogin(w, r, logger)
+			githubOAuthLogin(w, r, "", logger)
 			return
 
 		case "/purge":
 			header.Set("Allow", "POST")
 			writeStatus(w, http.StatusMethodNotAllowed, "use POST /purge")
+			return
+		}
+
+		if id, ok := strings.CutPrefix(pathname, "/auth/"); ok && id != "" && !strings.Contains(id, "/") {
+			githubOAuthLogin(w, r, id, logger)
 			return
 		}
 

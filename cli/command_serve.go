@@ -20,12 +20,13 @@ Usage: esm.sh serve [options] [directory]
 
 Examples:
   esm.sh serve
-  esm.sh serve ./blog --port 4000
+  esm.sh serve ./blog --port 8080
 
 Arguments:
   directory      Website directory (default: current directory)
 
 Options:
+  --dev, -D      Enable hot reload and source maps
   --port <port>  Listen on this port (default: 3000)
   --help, -h     Show help message
 `
@@ -33,24 +34,27 @@ Options:
 func serveCommand(args []string) error {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
+	dev := flags.Bool("dev", false, "enable hot reload and source maps")
+	flags.BoolVar(dev, "D", false, "alias for --dev")
 	port := flags.Int("port", 3000, "local HTTP port")
 	dir := "."
-	hasDir := len(args) > 0 && !strings.HasPrefix(args[0], "-")
-	if hasDir {
-		dir, args = args[0], args[1:]
-	}
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			fmt.Print(serveHelpMessage)
-			return nil
+	hasDir := false
+	for {
+		if err := flags.Parse(args); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				fmt.Print(serveHelpMessage)
+				return nil
+			}
+			return fmt.Errorf("%w\n\n%s", err, strings.TrimSpace(serveHelpMessage))
 		}
-		return fmt.Errorf("%w\n\n%s", err, strings.TrimSpace(serveHelpMessage))
-	}
-	if flags.NArg() > 0 {
-		if hasDir || flags.NArg() != 1 {
+		if flags.NArg() == 0 {
+			break
+		}
+		if hasDir {
 			return errors.New(strings.TrimSpace(serveHelpMessage))
 		}
-		dir = flags.Arg(0)
+		dir, args = flags.Arg(0), flags.Args()[1:]
+		hasDir = true
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -63,5 +67,5 @@ func serveCommand(args []string) error {
 	}
 	defer listener.Close()
 	fmt.Printf("Serving %s at http://localhost:%d\n", dir, listener.Addr().(*net.TCPAddr).Port)
-	return http.Serve(listener, web.NewHandler(web.Config{AppDir: dir}))
+	return http.Serve(listener, web.NewHandler(web.Config{AppDir: dir, Dev: *dev}))
 }

@@ -115,7 +115,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			}
 		}
 		if command == "login" {
-			if string(output) != "Open "+origin+"/auth?session=abcd2345xyz and sign in with GitHub.\nSigned in as test-user\n" {
+			if string(output) != "Open "+origin+"/auth/abcd2345xyz and sign in with GitHub.\nSigned in as test-user\n" {
 				t.Fatal("unexpected login output")
 			}
 			filename := filepath.Join(dir, ".esm.sh", "authInfo")

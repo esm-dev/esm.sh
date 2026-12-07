@@ -142,11 +142,11 @@ func cliLoginToken(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"login": attempt.session.Login, "token": signGitHubSession(attempt.session)})
 }
 
-func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger) {
+func githubOAuthLogin(w http.ResponseWriter, r *http.Request, sessionID string, logger *log.Logger) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
-	if r.Header.Get("Authorization") != "" {
+	if sessionID == "" && r.Header.Get("Authorization") != "" {
 		if session := requireGitHubLogin(w, r); session != nil {
 			writeJSON(w, http.StatusOK, session)
 		}
@@ -160,26 +160,28 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger
 	redirectURI := origin + "/auth"
 	cookie := &http.Cookie{Name: githubStateCookie, Path: "/auth", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(origin, "https://")}
 	query := r.URL.Query()
-	if !query.Has("state") && !query.Has("code") && !query.Has("error") {
+	if sessionID != "" || !query.Has("state") && !query.Has("code") && !query.Has("error") {
 		cookie.Value, cookie.MaxAge = rand.Text(), 600
 		params := url.Values{
 			"client_id":    {config.GitHubClientID},
 			"redirect_uri": {redirectURI},
 			"scope":        {"read:user"},
 		}
-		if query.Has("session") {
-			id := query.Get("session")
-			if _, ok := cliLogins.Peek(id); !ok {
+		if sessionID != "" {
+			if _, ok := cliLogins.Peek(sessionID); !ok {
 				writeStatus(w, http.StatusGone, "Login expired. Run esm.sh login again.")
 				return
 			}
-			if site := r.Header.Get("Sec-Fetch-Site"); site == "cross-site" || site == "same-site" {
+			site := r.Header.Get("Sec-Fetch-Site")
+			if site == "cross-site" || site == "same-site" {
 				writeStatus(w, http.StatusForbidden, "Open the login link from your terminal.")
 				return
 			}
-			params.Set("prompt", "select_account")
-			cookie.Value += "." + id
-			cookie.Name += "_" + id
+			if site != "none" || r.Header.Get("Sec-Fetch-User") != "?1" {
+				params.Set("prompt", "select_account")
+			}
+			cookie.Value += "." + sessionID
+			cookie.Name += "_" + sessionID
 		}
 		http.SetCookie(w, cookie)
 		params.Set("state", cookie.Value)

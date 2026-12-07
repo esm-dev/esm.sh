@@ -56,7 +56,7 @@ Set both `githubClientId` and `githubClientSecret`, or `GITHUB_CLIENT_ID` and `G
 
 If you already have an OAuth app for this server, update its callback URL to `/auth` on the public origin. Both CLI commands accept the token issued by `esm.sh login` for 30 days.
 
-The CLI login link expires after 10 minutes. If you run multiple server processes, route `/auth` and `/auth/cli` to the same process so the browser and CLI can complete the same login.
+The CLI login link `/auth/<session>` expires after 10 minutes. If you run multiple server processes, route `/auth` and all paths under `/auth/` to the same process so the browser and CLI can complete the same login.
 
 The old `purgeAPI.*` keys are still read. Set `PURGE_CACHE=false` or `purgeAPI.enable: false` to turn off `POST /purge`.
 
@@ -248,7 +248,7 @@ Set this rule to **"Bypass cache"** and place it after the cache eligibility rul
 
 ```ruby
 (http.request.uri.path eq "/auth") or
-(http.request.uri.path eq "/auth/cli") or
+(starts_with(http.request.uri.path, "/auth/")) or
 (http.request.uri.path eq "/deploy") or
 (http.request.uri.path eq "/purge")
 ```
