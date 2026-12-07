@@ -48,7 +48,7 @@ func TestCommandExitStatus(t *testing.T) {
 		{args: []string{"init", "one", "two"}, err: "Usage: esm.sh init"},
 		{args: []string{"init", ""}, err: "expected an app name"},
 		{args: []string{"init", "--template", "unknown"}, err: "unknown template"},
-		{args: []string{"init", "--style", "unknown"}, err: "unknown style"},
+		{args: []string{"init", "--tailwind=unknown"}, err: "invalid boolean value"},
 		{args: []string{"add", "--no-prompt", "invalid package"}, err: "Failed to add imports"},
 		{args: []string{"tidy"}, err: "index.html not found"},
 		{args: []string{"tidy"}, html: `<script type="importmap">invalid</script>`, err: "invalid importmap script"},
@@ -127,7 +127,12 @@ func TestInitTemplates(t *testing.T) {
 			for _, lang := range []string{"js", "ts"} {
 				t.Run(framework+"/"+style+"/"+lang, func(t *testing.T) {
 					t.Chdir(t.TempDir())
-					args := []string{"--template=" + framework, "myapp", "--style", style}
+					args := []string{"--template=" + framework, "myapp"}
+					if style == "tailwindcss" {
+						args = append(args, "--tailwind")
+					} else {
+						args = append(args, "--tailwind=false")
+					}
 					if lang == "ts" {
 						args = append(args, "--typescript")
 					} else if framework == "vanilla" && style == "vanilla" {

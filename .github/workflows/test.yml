@@ -69,7 +69,7 @@ jobs:
         run: go build -o esm.sh${{ matrix.ext }} main.go
 
       - name: Initialize a React TypeScript app
-        run: ./esm.sh${{ matrix.ext }} init ci-app --template react --style vanilla --typescript
+        run: ./esm.sh${{ matrix.ext }} init ci-app --template react --tailwind --typescript
 
       - name: Serve the generated app
         shell: python
@@ -85,6 +85,7 @@ jobs:
                   with urlopen(url, timeout=10) as response:
                       html = response.read()
                       assert b"<title>ci-app</title>" in html
+                      assert b"./tailwind.css" in html
                       assert b"./app/main.tsx" in html
                   with urlopen(url + "/app/main.tsx", timeout=10) as response:
                       assert response.headers.get_content_type() == "application/javascript"

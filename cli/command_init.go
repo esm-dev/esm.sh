@@ -24,14 +24,14 @@ Usage: esm.sh init [options] [app-name]
 
 Examples:
   esm.sh init
-  esm.sh init blog --template preact --style tailwindcss --typescript
+  esm.sh init blog --template preact --tailwind --typescript
 
 Arguments:
   app-name                Name of the project directory (default: myapp)
 
 Options:
   --template <framework>  Choose vanilla, react, preact, vue, or svelte (default: vanilla)
-  --style <style>         Choose vanilla (default) or tailwindcss (alias: tailwind)
+  --tailwind              Use Tailwind CSS. Pass --tailwind=false for plain CSS (default)
   --typescript            Use TypeScript. Pass --typescript=false for JavaScript (default)
   --help, -h              Show help message
 `
@@ -43,7 +43,7 @@ func initCommand(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("init", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	framework := flags.String("template", "vanilla", "website framework")
-	style := flags.String("style", "vanilla", "stylesheet")
+	tailwind := flags.Bool("tailwind", false, "use Tailwind CSS")
 	typescript := flags.Bool("typescript", false, "generate TypeScript source")
 	name := "myapp"
 	hasName := false
@@ -65,15 +65,8 @@ func initCommand(args []string, out io.Writer) error {
 		hasName = true
 	}
 	frameworks := []string{"Vanilla", "React", "Preact", "Vue", "Svelte"}
-	styles := []string{"vanilla", "tailwindcss"}
 	if !slices.ContainsFunc(frameworks, func(label string) bool { return strings.ToLower(label) == *framework }) {
 		return fmt.Errorf("unknown template %q (choose %s)", *framework, strings.ToLower(strings.Join(frameworks, ", ")))
-	}
-	if *style == "tailwind" {
-		*style = "tailwindcss"
-	}
-	if !slices.Contains(styles, *style) {
-		return fmt.Errorf("unknown style %q (choose %s)", *style, strings.Join(styles, ", "))
 	}
 	raw := newTermRaw()
 	interactive := raw.isTTY() && out == os.Stdout && terminal.IsTerminal(int(os.Stdout.Fd()))
@@ -104,8 +97,8 @@ func initCommand(args []string, out io.Writer) error {
 		if !set["template"] {
 			*framework = strings.ToLower(term.Select(raw, "Select a framework:", frameworks))
 		}
-		if !set["style"] && term.Select(raw, "Select a CSS framework:", []string{"Vanilla", "Tailwind"}) == "Tailwind" {
-			*style = "tailwindcss"
+		if !set["tailwind"] {
+			*tailwind = term.Select(raw, "Select a CSS framework:", []string{"Vanilla", "Tailwind"}) == "Tailwind"
 		}
 		if !set["typescript"] {
 			*typescript = term.Select(raw, "Select a variant:", []string{"JavaScript", "TypeScript"}) == "TypeScript"
@@ -113,7 +106,7 @@ func initCommand(args []string, out io.Writer) error {
 	}
 
 	dir := "templates/"
-	if *style == "tailwindcss" {
+	if *tailwind {
 		dir += "with-tailwindcss/"
 	}
 	src, err := fs.Sub(initTemplates, dir+*framework)
