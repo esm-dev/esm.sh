@@ -26,14 +26,14 @@ Pass --template to skip all prompts and use defaults for omitted options.
 
 Examples:
   esm.sh init
-  esm.sh init blog --template preact --tailwind --typescript
+  esm.sh init blog --template preact --tailwindcss --typescript
 
 Arguments:
   app-name                Name of the project directory (default: myapp)
 
 Options:
   --template <framework>  Choose vanilla, react, preact, vue, or svelte (default: vanilla)
-  --tailwind              Use Tailwind CSS. Pass --tailwind=false for plain CSS (default)
+  --tailwindcss           Use Tailwind CSS. Pass --tailwindcss=false for plain CSS (default)
   --typescript            Use TypeScript. Pass --typescript=false for JavaScript (default)
   --help, -h              Show help message
 `
@@ -45,7 +45,7 @@ func initCommand(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("init", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	framework := flags.String("template", "vanilla", "website framework")
-	tailwind := flags.Bool("tailwind", false, "use Tailwind CSS")
+	tailwind := flags.Bool("tailwindcss", false, "use Tailwind CSS")
 	typescript := flags.Bool("typescript", false, "generate TypeScript source")
 	name := "myapp"
 	hasName := false
@@ -98,7 +98,7 @@ func initCommand(args []string, out io.Writer) error {
 	}
 	if prompt {
 		*framework = strings.ToLower(term.Select(raw, "Select a framework:", frameworks))
-		if !set["tailwind"] {
+		if !set["tailwindcss"] {
 			*tailwind = term.Select(raw, "Select a CSS framework:", []string{"Vanilla", "Tailwind"}) == "Tailwind"
 		}
 		if !set["typescript"] {

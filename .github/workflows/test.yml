@@ -69,7 +69,7 @@ jobs:
         run: go build -o esm.sh${{ matrix.ext }} main.go
 
       - name: Initialize a React TypeScript app
-        run: ./esm.sh${{ matrix.ext }} init ci-app --template react --tailwind --typescript
+        run: ./esm.sh${{ matrix.ext }} init ci-app --template react --tailwindcss --typescript
 
       - name: Serve the generated app
         shell: python
