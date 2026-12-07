@@ -61,6 +61,9 @@ func TestWebsiteDeployment(t *testing.T) {
 	if err := json.Unmarshal(reserve.Body.Bytes(), &site); reserve.Code != 201 || err != nil || !website.ValidID.MatchString(site.AppID) {
 		t.Fatal(reserve.Body.String(), err)
 	}
+	if _, hash, _ := strings.Cut(site.AppID, "-"); len(hash) != 6 {
+		t.Fatalf("expected a six-character hash in app ID %q", site.AppID)
+	}
 	var purges atomic.Int32
 	cf := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Hosts []string }

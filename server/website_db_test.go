@@ -26,7 +26,7 @@ func TestWebsiteWords(t *testing.T) {
 	}
 	seen := make(map[string]bool, len(websiteWords))
 	for _, word := range websiteWords {
-		id := word + "-abcd2345"
+		id := word + "-abc234"
 		if len(id) > 63 || !website.ValidID.MatchString(id) {
 			t.Errorf("invalid website word %q", word)
 		}
@@ -157,7 +157,7 @@ func (*websiteArchiveStore) List(string) ([]string, error) {
 
 func TestWebsiteDBMigrationAndRouting(t *testing.T) {
 	store, _, logger := newPurgeTestEnv(t)
-	const id = "oak-abc123"
+	const id = "oak-abc234xy"
 	const key = "websites/42/" + id + "/2.tgz"
 	for name, owner := range map[string]string{id: "42", "Bad_ID": "42", "elm-abc123": "nobody"} {
 		if err := store.Put("websites/apps/"+name, strings.NewReader(owner)); err != nil {

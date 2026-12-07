@@ -84,11 +84,11 @@ Use the bearer token from `esm.sh login`. It expires 30 days after sign-in. An e
 
 ```sh
 curl -X POST -H "Authorization: Bearer $SESSION" "$ORIGIN/deploy"
-# {"appId":"maple-abc234xy"}
+# {"appId":"maple-abc234"}
 
 curl -H "Authorization: Bearer $SESSION" -H "Content-Type: application/gzip" \
   --data-binary @site.tgz "$ORIGIN/deploy"
-# {"appId":"maple-abc234xy","version":1,"url":"https://maple-abc234xy.sites.example.net/"}
+# {"appId":"maple-abc234","version":1,"url":"https://maple-abc234.sites.example.net/"}
 ```
 
 ## Run the Server Locally

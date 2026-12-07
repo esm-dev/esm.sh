@@ -406,7 +406,7 @@ func (db *websiteDB) reserve(uid int64) (string, error) {
 	var id string
 	err := db.update(func(tx *bolt.Tx) error {
 		for {
-			id = websiteWords[rand.IntN(len(websiteWords))] + "-" + strings.ToLower(cryptorand.Text()[:8])
+			id = websiteWords[rand.IntN(len(websiteWords))] + "-" + strings.ToLower(cryptorand.Text()[:6])
 			if tx.Bucket(websiteRecords).Get([]byte(id)) == nil {
 				return (websiteRecord{owner: uid}).save(tx, id, true)
 			}
