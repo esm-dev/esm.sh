@@ -18,7 +18,7 @@ import (
 	"golang.org/x/net/html"
 )
 
-const TailwindVersion = "4.1.17"
+const TailwindVersion = "4.3.5"
 
 //go:embed loaders/tailwind.js
 var TailwindLoader string
