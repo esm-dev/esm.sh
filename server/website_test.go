@@ -99,8 +99,8 @@ func TestWebsiteDeployment(t *testing.T) {
 	config.CloudflareZoneID, config.CloudflareAPIToken = "zone", "token"
 	url := "http://" + site.AppID + ".local:8080"
 	files := map[string][]byte{
-		"index.html": []byte(`<!DOCTYPE html><html data-appid="` + site.AppID + `"><head><script type="importmap">{"imports":{"entry":"./main.ts","react/jsx-runtime":"https://esm.sh/react@19/jsx-runtime"}}</script></head><script type="module" src="./main.ts?x=1#ok"></script><link href="/style.css" rel="stylesheet"><script src="https://esm.sh/external.js"></script></html>`),
-		"main.ts":    []byte(`import "./dep.js";console.log("one" as string)`), "dep.js": []byte("export {}"),
+		"index.html": []byte(`<!DOCTYPE html><html data-appid="` + site.AppID + `"><head><script type="importmap">{"imports":{"entry":"./main.ts","lib":"https://example.org/lib.js","pkg/":"https://example.org/pkg/","react/jsx-runtime":"https://esm.sh/react@19/jsx-runtime"},"scopes":{"/main.ts":{"lib":"./dep.js","./dep.js":"https://example.org/dep.js"}}}</script></head><script type="module" src="./main.ts?x=1#ok"></script><link href="/style.css" rel="stylesheet"><script src="https://esm.sh/external.js"></script></html>`),
+		"main.ts":    []byte(`import "./dep.js";import "lib";export { value } from "pkg/core";export const load = () => import("lib");console.log("one" as string)`), "dep.js": []byte("export {}"),
 		"Button.tsx": []byte(`export function Button() { return <button>ok</button> }`),
 		"about.html": []byte("original page"), "404.html": []byte("missing"), "style.css": []byte(".ok{}"), "pic.png": {1, 2, 3},
 	}
@@ -137,7 +137,7 @@ func TestWebsiteDeployment(t *testing.T) {
 	if res := publish(42); res.Code != 201 || !strings.Contains(res.Body.String(), `"version":1`) {
 		t.Fatal(res.Body.String())
 	}
-	if err := store.Put("website-builds/42/"+site.AppID+"/1/main.ts", strings.NewReader(`import "./dep.js?version=1"`)); err != nil {
+	if err := store.Put("website-builds/v2/42/"+site.AppID+"/1/main.ts", strings.NewReader(`import "https://example.org/lib.js"`)); err != nil {
 		t.Fatal(err)
 	}
 	type route struct {
@@ -158,16 +158,19 @@ func TestWebsiteDeployment(t *testing.T) {
 		{"/", 200, `<html data-appid="` + site.AppID + `">`, ccWebsite},
 		{"/", 200, "rev=1&amp;x=1#ok", ccWebsite}, {"/", 200, `src="https://esm.sh/external.js"`, ccWebsite},
 		{"/", 200, `"entry":"./main.ts?rev=1"`, ccWebsite},
+		{"/", 200, `"/main.ts?rev=1":{`, ccWebsite}, {"/", 200, `"./dep.js?rev=1":"https://example.org/dep.js"`, ccWebsite},
 		{"/main.ts?rev=1", 200, "./dep.js?rev=1", ccImmutable}, {"/style.css?rev=1", 200, ".ok{}", ccImmutable},
+		{"/main.ts?rev=1", 200, `"lib"`, ccImmutable}, {"/main.ts?rev=1", 200, `"pkg/core"`, ccImmutable},
+		{"/main.ts?rev=1", 200, `import("lib")`, ccImmutable},
 		{"/about", 200, "original page", ccWebsite}, {"/nope", 404, "missing", ccWebsite}, {"/pic.png", 200, string([]byte{1, 2, 3}), ccWebsite},
 		{"/main.ts?rev=3", 404, "version not found", ccWebsite},
 		{"/@hmr?dev", 404, "missing", ccWebsite}, {"/@hmr-ws?dev", 404, "missing", ccWebsite},
 	})
-	for _, path := range []string{"/", "/Button.tsx"} {
+	for path, runtime := range map[string]string{"/": "https://esm.sh/react@19/jsx-runtime", "/Button.tsx": `"react/jsx-runtime"`} {
 		withDev := call("GET", url+path+"?dev&rev=1", "", nil)
 		production := call("GET", url+path+"?rev=1", "", nil)
 		if withDev.Code != 200 || !bytes.Equal(withDev.Body.Bytes(), production.Body.Bytes()) ||
-			!strings.Contains(withDev.Body.String(), "https://esm.sh/react@19/jsx-runtime") ||
+			!strings.Contains(withDev.Body.String(), runtime) ||
 			strings.Contains(withDev.Body.String(), "/@hmr") || strings.Contains(withDev.Body.String(), "sourceMappingURL") {
 			t.Errorf("expected production output for %s?dev, got %s", path, withDev.Body)
 		}
@@ -282,7 +285,7 @@ func TestWebsiteCompilers(t *testing.T) {
 	store, _, _ := newPurgeTestEnv(t)
 	sites := &websiteServer{storage: store}
 	files := map[string][]byte{
-		"index.html":    []byte(`<script type="importmap">{"imports":{"react/jsx-runtime":"https://esm.sh/react@19/jsx-runtime"}}</script><main class="sm:grid text-[#abcdef]"></main>`),
+		"index.html":    []byte(`<script type="importmap">{"imports":{"preact/jsx-runtime":"https://esm.sh/preact/jsx-runtime","vue":"https://esm.sh/vue","svelte/":"https://esm.sh/svelte/"}}</script><main class="sm:grid text-[#abcdef]"></main>`),
 		"button.tsx":    []byte(`export default () => <button className="underline" />`),
 		"button.vue":    []byte(`<script setup lang="ts">const msg: string = "hello"</script><template><button>{{ msg }}</button></template>`),
 		"button.svelte": []byte(`<script>let msg = "hi"</script><button class:italic={msg}>{msg}</button>`),
@@ -296,7 +299,7 @@ func TestWebsiteCompilers(t *testing.T) {
 		}
 	}
 	local := web.NewHandler(web.Config{AppDir: dir})
-	for name, want := range map[string][]string{"button.tsx": {"react@19/jsx-runtime"}, "button.vue": {"vue", "button"}, "button.svelte": {"svelte", "button"}, "style.css": {".sm\\:grid", ".underline", ".italic", "#abcdef", ".custom"}} {
+	for name, want := range map[string][]string{"button.tsx": {`"preact/jsx-runtime"`}, "button.vue": {`"vue"`, "button"}, "button.svelte": {`"svelte/internal/client"`, "button"}, "style.css": {".sm\\:grid", ".underline", ".italic", "#abcdef", ".custom"}} {
 		t.Run(name, func(t *testing.T) {
 			data, err := sites.builtFile(t.Context(), "websites/42/lake-abcdef/1", name, files, 1)
 			if err != nil {

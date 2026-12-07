@@ -40,12 +40,16 @@ func NeedsBuild(name string, source []byte) bool {
 
 func Build(ctx context.Context, name string, files map[string][]byte, version int, options TransformOptions, load Loader) ([]byte, error) {
 	ext := path.Ext(name)
-	var err error
-	var code string
 	if ext == ".css" {
-		code, err = buildCSS(ctx, name, files, load)
-	} else {
-		var im *importmap.ImportMap
+		css, err := buildCSS(ctx, name, files, load)
+		if err != nil {
+			return nil, err
+		}
+		return []byte(css), nil
+	}
+	var im *importmap.ImportMap
+	var err error
+	if ext == ".jsx" || ext == ".tsx" || ext == ".svelte" || ext == ".vue" {
 		z := html.NewTokenizer(bytes.NewReader(files["index.html"]))
 		for kind := z.Next(); kind != html.ErrorToken; kind = z.Next() {
 			if kind != html.StartTagToken {
@@ -68,39 +72,38 @@ func Build(ctx context.Context, name string, files map[string][]byte, version in
 				break
 			}
 		}
-		lang := ext[1:]
-		code = string(files[name])
-		if lang == "svelte" || lang == "vue" {
-			compilerVersion := "3.5.13"
-			if lang == "svelte" {
-				compilerVersion = "5.25.0"
-			}
-			if im != nil {
-				if spec, ok := im.Imports.Get(lang); ok {
-					if dep, err := importmap.ParseEsmPath(spec); err == nil && dep.Name == lang && npm.IsExactVersion(dep.Version) {
-						compilerVersion = dep.Version
-					}
+	}
+	lang := ext[1:]
+	code := string(files[name])
+	if lang == "svelte" || lang == "vue" {
+		compilerVersion := "3.5.13"
+		if lang == "svelte" {
+			compilerVersion = "5.25.0"
+		}
+		if im != nil {
+			if spec, ok := im.Imports.Get(lang); ok {
+				if dep, err := importmap.ParseEsmPath(spec); err == nil && dep.Name == lang && npm.IsExactVersion(dep.Version) {
+					compilerVersion = dep.Version
 				}
 			}
-			lang, code, err = load(ctx, lang, compilerVersion, name, code)
-			if err != nil {
-				return nil, err
-			}
 		}
-		options.Filename, options.Lang, options.Code = name, lang, code
-		if options.SourceMap == "inline" {
-			options.Filename = path.Base(name)
-		}
-		result, e := Transform(options, im, version, esbuild.ESNext)
-		err = e
-		if err == nil {
-			code = result.Code
+		lang, code, err = load(ctx, lang, compilerVersion, name, code)
+		if err != nil {
+			return nil, err
 		}
 	}
+	options.Filename, options.Lang, options.Code = name, lang, code
+	if options.SourceMap == "inline" {
+		options.Filename = path.Base(name)
+	}
+	if im != nil && options.JSXImportSource == "" && (lang == "jsx" || lang == "tsx") {
+		options.JSXImportSource = jsxImportSource(im.Imports)
+	}
+	result, err := Transform(options, nil, version, esbuild.ESNext)
 	if err != nil {
 		return nil, err
 	}
-	return []byte(code), nil
+	return []byte(result.Code), nil
 }
 
 func buildCSS(ctx context.Context, filename string, files map[string][]byte, load Loader) (string, error) {

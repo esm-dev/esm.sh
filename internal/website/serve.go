@@ -51,6 +51,13 @@ func VersionURL(raw string, version int) string {
 	return u.String()
 }
 
+func versionedImport(specifier string, version int) string {
+	if version > 0 && (strings.HasPrefix(specifier, "./") || strings.HasPrefix(specifier, "../") || strings.HasPrefix(specifier, "/")) {
+		return VersionURL(specifier, version)
+	}
+	return specifier
+}
+
 func websiteHTML(source []byte, version int, fallback bool) []byte {
 	var out bytes.Buffer
 	baseOffset := 0
@@ -63,19 +70,31 @@ func websiteHTML(source []byte, version int, fallback bool) []byte {
 		}
 		start := out.Len()
 		out.Write(z.Raw())
-		if importMapScript && kind == html.TextToken {
+		if version > 0 && importMapScript && kind == html.TextToken {
 			var im importmap.ImportMapJson
 			if json.Unmarshal(z.Raw(), &im) == nil {
 				changed := false
 				mapsToPin := []map[string]string{im.Imports}
-				for _, imports := range im.Scopes {
+				for scope, imports := range im.Scopes {
 					mapsToPin = append(mapsToPin, imports)
+					if pinned := VersionURL(scope, version); pinned != scope {
+						if _, ok := im.Scopes[pinned]; !ok {
+							im.Scopes[pinned] = imports
+							changed = true
+						}
+					}
 				}
 				for _, imports := range mapsToPin {
 					for key, value := range imports {
 						if pinned := VersionURL(value, version); pinned != value {
 							imports[key] = pinned
 							changed = true
+						}
+						if pinned := versionedImport(key, version); pinned != key {
+							if _, ok := imports[pinned]; !ok {
+								imports[pinned] = imports[key]
+								changed = true
+							}
 						}
 					}
 				}

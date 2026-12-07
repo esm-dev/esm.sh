@@ -33,10 +33,23 @@ type TransformOutput struct {
 	Map  string `json:"map"`
 }
 
+func jsxImportSource(imports *importmap.Imports) string {
+	for _, key := range imports.Keys() {
+		if pkg, ok := strings.CutSuffix(key, "/jsx-runtime"); ok {
+			return pkg
+		}
+	}
+	for _, pkg := range []string{"react", "preact", "solid-js", "mono-jsx/dom", "mono-jsx", "vue"} {
+		if imports.Has(pkg + "/") {
+			return pkg
+		}
+	}
+	return "react"
+}
+
 func Transform(options TransformOptions, importMap *importmap.ImportMap, version int, target esbuild.Target) (out *TransformOutput, err error) {
 	loader := esbuild.LoaderJS
 	sourceCode := options.Code
-	jsxImportSource := options.JSXImportSource
 
 	if options.Lang == "" && options.Filename != "" {
 		filename, _ := utils.SplitByFirstByte(options.Filename, '?')
@@ -59,24 +72,8 @@ func Transform(options TransformOptions, importMap *importmap.ImportMap, version
 		return
 	}
 
-	if jsxImportSource == "" && (loader == esbuild.LoaderJSX || loader == esbuild.LoaderTSX) && importMap != nil {
-		for _, key := range importMap.Imports.Keys() {
-			if before, ok := strings.CutSuffix(key, "/jsx-runtime"); ok {
-				jsxImportSource = before
-				break
-			}
-		}
-		if jsxImportSource == "" {
-			for _, key := range []string{"react/", "preact/", "solid-js/", "mono-jsx/dom/", "mono-jsx/", "vue/"} {
-				if importMap.Imports.Has(key) {
-					jsxImportSource = strings.TrimSuffix(key, "/")
-					break
-				}
-			}
-		}
-		if jsxImportSource == "" {
-			jsxImportSource = "react"
-		}
+	if options.JSXImportSource == "" && (loader == esbuild.LoaderJSX || loader == esbuild.LoaderTSX) && importMap != nil {
+		options.JSXImportSource = jsxImportSource(importMap.Imports)
 	}
 
 	sourceMap := esbuild.SourceMapNone
@@ -103,7 +100,7 @@ func Transform(options TransformOptions, importMap *importmap.ImportMap, version
 		Format:            esbuild.FormatESModule,
 		Target:            target,
 		JSX:               esbuild.JSXAutomatic,
-		JSXImportSource:   strings.TrimSuffix(jsxImportSource, "/"),
+		JSXImportSource:   strings.TrimSuffix(options.JSXImportSource, "/"),
 		MinifyWhitespace:  options.Minify,
 		MinifySyntax:      options.Minify,
 		MinifyIdentifiers: options.Minify,
@@ -123,9 +120,7 @@ func Transform(options TransformOptions, importMap *importmap.ImportMap, version
 								path = resolved
 							}
 						}
-						if version > 0 && (strings.HasPrefix(path, "./") || strings.HasPrefix(path, "../") || strings.HasPrefix(path, "/")) {
-							path = VersionURL(path, version)
-						}
+						path = versionedImport(path, version)
 						runtimePath := path
 						if strings.HasPrefix(path, "https://") || strings.HasPrefix(path, "http://") {
 							if u, err := url.Parse(path); err == nil {

@@ -14,9 +14,10 @@ import (
 func TestLocalWebsite(t *testing.T) {
 	dir := t.TempDir()
 	for name, content := range map[string]string{
-		"index.html": "<!doctype html><head></head><h1>home</h1>",
+		"index.html": `<!doctype html><head><script type="importmap">{"imports":{"ui/":"https://example.org/ui/","ui/jsx-runtime":"https://example.org/jsx.js","lazy":"https://example.org/lazy.js"}}</script></head><h1>home</h1>`,
 		"about.html": "About", "404.html": "Missing",
 		"app.ts": "export const value: number = 42", "style.css": ".foo{}",
+		"view.tsx":      `import { render } from "ui/render"; export default render(<p />); export const load = () => import("lazy");`,
 		".private.json": "private",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0644); err != nil {
@@ -37,6 +38,9 @@ func TestLocalWebsite(t *testing.T) {
 	check("GET", "/about", 200, "About")
 	check("GET", "/app.ts?rev=1", 200, "42")
 	check("GET", "/app.ts?rev=invalid", 200, "42")
+	check("GET", "/view.tsx", 200, `"ui/render"`)
+	check("GET", "/view.tsx", 200, `"ui/jsx-runtime"`)
+	check("GET", "/view.tsx", 200, `import("lazy")`)
 	check("HEAD", "/app.ts", 200, "")
 	check("GET", "/style.css", 200, ".foo{}")
 	check("POST", "/", 405, "method not allowed")
