@@ -22,6 +22,8 @@ const initHelpMessage = `Create a no-build website
 
 Usage: esm.sh init [options] [app-name]
 
+Pass --template to skip all prompts and use defaults for omitted options.
+
 Examples:
   esm.sh init
   esm.sh init blog --template preact --tailwind --typescript
@@ -70,7 +72,10 @@ func initCommand(args []string, out io.Writer) error {
 	}
 	raw := newTermRaw()
 	interactive := raw.isTTY() && out == os.Stdout && terminal.IsTerminal(int(os.Stdout.Fd()))
-	if interactive && !hasName {
+	set := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	prompt := interactive && !set["template"]
+	if prompt && !hasName {
 		fmt.Fprintf(out, "%sProject name: %s ", term.Cyan("? "), term.Dim("("+name+")"))
 		line, err := raw.input.ReadString('\n')
 		if err != nil {
@@ -91,12 +96,8 @@ func initCommand(args []string, out io.Writer) error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if interactive {
-		set := map[string]bool{}
-		flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
-		if !set["template"] {
-			*framework = strings.ToLower(term.Select(raw, "Select a framework:", frameworks))
-		}
+	if prompt {
+		*framework = strings.ToLower(term.Select(raw, "Select a framework:", frameworks))
 		if !set["tailwind"] {
 			*tailwind = term.Select(raw, "Select a CSS framework:", []string{"Vanilla", "Tailwind"}) == "Tailwind"
 		}
