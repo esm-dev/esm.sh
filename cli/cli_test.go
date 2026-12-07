@@ -163,6 +163,9 @@ func TestInitTemplates(t *testing.T) {
 					if framework != "vanilla" && !bytes.Contains(index, []byte("https://esm.sh/"+framework+"@")) {
 						t.Errorf("missing %s import", framework)
 					}
+					if _, err := os.Stat("myapp/tsconfig.json"); (err == nil) != (lang == "ts") {
+						t.Errorf("unexpected tsconfig.json for %s: %v", lang, err)
+					}
 					greetingFile := entry
 					switch framework {
 					case "vue", "svelte":

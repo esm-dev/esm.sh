@@ -147,6 +147,26 @@ func initCommand(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if *typescript {
+		jsx := ""
+		if *framework == "react" || *framework == "preact" {
+			jsx = `,
+    "jsx": "react-jsx",
+    "jsxImportSource": "` + *framework + `"`
+		}
+		tsconfig := `{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "Preserve",
+    "allowImportingTsExtensions": true,
+    "noEmit": true` + jsx + `
+  }
+}
+`
+		if err := os.WriteFile(filepath.Join(project, "tsconfig.json"), []byte(tsconfig), 0644); err != nil {
+			return err
+		}
+	}
 	if err := os.Rename(project, name); err != nil {
 		return err
 	}
