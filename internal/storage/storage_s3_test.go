@@ -1064,13 +1064,19 @@ func TestS3StorageDeleteDropsInflightCache(t *testing.T) {
 
 func TestS3Create(t *testing.T) {
 	var stored []byte
+	// this store ignores `If-None-Match`, so Create must check for the key first
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "HEAD" {
+			if stored == nil {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.Header().Set("Content-Length", fmt.Sprint(len(stored)))
+			w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
+			return
+		}
 		if r.Method != "PUT" || r.Header.Get("If-None-Match") != "*" || !strings.Contains(r.Header.Get("Authorization"), "if-none-match") {
 			t.Error("missing signed conditional put")
-		}
-		if stored != nil {
-			w.WriteHeader(http.StatusPreconditionFailed)
-			return
 		}
 		var err error
 		stored, err = io.ReadAll(r.Body)

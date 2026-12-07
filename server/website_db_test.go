@@ -47,7 +47,7 @@ func TestWebsiteIDCollisions(t *testing.T) {
 	websiteWords = []string{"oak", "ash"}
 	defer func() { websiteWords = words }()
 	login := strings.Repeat("a", 39)
-	for _, name := range []string{"oak-ash", "ash-oak"} {
+	for _, name := range []string{"oakash", "ashoak"} {
 		if _, err := db.reserve(42, login, name); err != nil {
 			t.Fatal(err)
 		}
@@ -58,14 +58,13 @@ func TestWebsiteIDCollisions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		pair := strings.TrimPrefix(id, login+"-")
-		i := strings.LastIndexByte(pair, '-')
-		if i < 0 || (pair[:i] != "oak-ash" && pair[:i] != "ash-oak") {
+		rest := strings.TrimPrefix(id, login+"-")
+		pair := strings.TrimRight(rest, "0123456789")
+		if pair != "oakash" && pair != "ashoak" {
 			t.Fatalf("unexpected generated ID %q", id)
 		}
-		pair = pair[:i]
 		counts[pair]++
-		if want := fmt.Sprintf("%s-%s-%d", login, pair, counts[pair]); id != want {
+		if want := fmt.Sprintf("%s-%s%d", login, pair, counts[pair]+1); id != want {
 			t.Fatalf("got %q, want %q", id, want)
 		}
 	}

@@ -2,7 +2,10 @@ package server
 
 import (
 	"bytes"
+	"context"
+	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,8 +19,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/esm-dev/esm.sh/internal/storage"
 	"github.com/esm-dev/esm.sh/internal/website"
 	"github.com/esm-dev/esm.sh/web"
+	bolt "go.etcd.io/bbolt"
 )
 
 func TestWebsiteDeployment(t *testing.T) {
@@ -60,17 +65,17 @@ func TestWebsiteDeployment(t *testing.T) {
 	if res := call("GET", "http://unknown-abc123.local/react", "", nil); res.Code != 404 {
 		t.Fatal(res.Code, res.Body)
 	}
-	for _, name := range []string{"", "docs.v2", "-docs", "docs--v2", strings.Repeat("x", 53)} {
+	for _, name := range []string{"", "docs.v2", "-docs", "docs-v2", strings.Repeat("x", 53)} {
 		if res := call("POST", "/deploy?name="+name, token(42), nil); res.Code != 400 {
 			t.Fatalf("invalid name %q: %d %s", name, res.Code, res.Body)
 		}
 	}
-	reserve := call("POST", "/deploy?name=docs-v2", token(42), nil)
+	reserve := call("POST", "/deploy?name=docsv2", token(42), nil)
 	var site struct{ AppID string }
-	if err := json.Unmarshal(reserve.Body.Bytes(), &site); reserve.Code != 201 || err != nil || site.AppID != "git-user42-docs-v2" {
+	if err := json.Unmarshal(reserve.Body.Bytes(), &site); reserve.Code != 201 || err != nil || site.AppID != "git-user42-docsv2" {
 		t.Fatal(reserve.Body.String(), err)
 	}
-	if res := call("POST", "/deploy?name=docs-v2", token(42), nil); res.Code != 409 {
+	if res := call("POST", "/deploy?name=docsv2", token(42), nil); res.Code != 409 {
 		t.Fatal(res.Code, res.Body)
 	}
 	res := call("POST", "/deploy", token(7), nil)
@@ -79,8 +84,13 @@ func TestWebsiteDeployment(t *testing.T) {
 		t.Fatal(res.Code, res.Body, err)
 	}
 	pair, ok := strings.CutPrefix(generated.AppID, "git-user7-")
-	first, second, hasSecond := strings.Cut(pair, "-")
-	if !ok || !hasSecond || first == second || !slices.Contains(websiteWords, first) || !slices.Contains(websiteWords, second) {
+	valid := false
+	for _, first := range websiteWords {
+		if second, found := strings.CutPrefix(pair, first); found && second != first && slices.Contains(websiteWords, second) {
+			valid = true
+		}
+	}
+	if !ok || !valid {
 		t.Fatalf("invalid generated app ID %q", generated.AppID)
 	}
 	var purges atomic.Int32
@@ -317,4 +327,42 @@ func TestWebsiteCompilers(t *testing.T) {
 			}
 		})
 	}
+}
+
+type failingCreateStore struct{ storage.Storage }
+
+func (failingCreateStore) Create(context.Context, string, []byte) (bool, error) {
+	return false, errors.New("storage is down")
+}
+
+func TestWebsiteFailedDeployKeepsQuota(t *testing.T) {
+	enableGitHubOAuth(t)
+	fs, _, logger := newPurgeTestEnv(t)
+	store := failingCreateStore{fs}
+	db, err := openWebsiteDB(t.TempDir(), store, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.close()
+	id, err := db.reserve(42, "user", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive, err := website.Archive(map[string][]byte{"index.html": []byte(`<html data-appid="` + id + `">`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/deploy", archive)
+	req.Header.Set("Authorization", "Bearer "+signGitHubSession(&githubSession{ID: 42, Login: "user", ExpiresAt: time.Now().Add(time.Hour).Unix()}))
+	res := httptest.NewRecorder()
+	websiteRouter(store, db, logger, http.NotFoundHandler()).ServeHTTP(res, req)
+	if res.Code != 500 {
+		t.Fatal(res.Code, res.Body)
+	}
+	db.db.View(func(tx *bolt.Tx) error {
+		if b := tx.Bucket(websiteMeta).Get([]byte("usage:42")); len(b) == 8 && binary.BigEndian.Uint64(b) != 0 {
+			t.Errorf("a failed deploy used %d bytes of quota", binary.BigEndian.Uint64(b))
+		}
+		return nil
+	})
 }

@@ -58,7 +58,7 @@ If you already have an OAuth app for this server, update its callback URL to `/a
 
 The CLI login link `/auth/<session>` expires after 10 minutes. The login page asks for the code that `esm.sh login` prints, so a shared link cannot sign in someone else. Each IP can start ten logins per minute. If you run multiple server processes, route `/auth` and all paths under `/auth/` to the same process so the browser and CLI can complete the same login.
 
-Without GitHub OAuth, `POST /purge` needs no token and each IP can make five purge requests per minute. The old `purgeAPI.*` keys are still read. Set `PURGE_CACHE=false` or `purgeAPI.enable: false` to turn off `POST /purge`.
+Without GitHub OAuth, `POST /purge` is off. Set `PURGE_CACHE=true` or `purgeAPI.enable: true` to let anyone purge without a token, with five purge requests per minute for each IP. The old `purgeAPI.*` keys are still read. Set `PURGE_CACHE=false` or `purgeAPI.enable: false` to turn off `POST /purge`.
 
 #### Cloudflare Cache Purging
 
@@ -70,7 +70,7 @@ Keep login and API responses out of the CDN cache with the [cache bypass rule](#
 
 ## Website hosting
 
-Run `esm.sh deploy --name=docs` to publish a new website as `<github-username>-docs`. Names can contain lowercase letters, digits, and single hyphens between words. The full app ID can be up to 63 characters. With no name, the server picks two different words, such as `octocat-maple-fern`. If that ID is taken, it tries `octocat-maple-fern-1`, then `octocat-maple-fern-2`. Later deploys reuse the ID saved in `index.html`.
+Run `esm.sh deploy --name=docs` to publish a new website as `<github-username>-docs`. Names can contain only lowercase letters and digits, so no other account can get the same app ID. The full app ID can be up to 63 characters. With no name, the server joins two different words, such as `octocat-maplefern`. If that ID is taken, it tries `octocat-maplefern2`, then `octocat-maplefern3`. Later deploys reuse the ID saved in `index.html`.
 
 Point wildcard DNS for `*.<websiteHost>` at the server and terminate TLS for that wildcard at your proxy. Use a separate domain for user websites and forward the original Host header. Configure GitHub OAuth as above. Deployments purge the website hostname in the configured Cloudflare zone.
 

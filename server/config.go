@@ -67,10 +67,11 @@ type Config struct {
 		CloudflareZoneID   string          `json:"cloudflareZoneId"`
 		CloudflareAPIToken string          `json:"cloudflareApiToken"`
 	} `json:"purgeAPI"`
-	PurgeDisabled bool `json:"-"`
-	Minify        bool `json:"-"`
-	SourceMap     bool `json:"-"`
-	Compress      bool `json:"-"`
+	PurgeDisabled  bool `json:"-"`
+	PurgeAnonymous bool `json:"-"`
+	Minify         bool `json:"-"`
+	SourceMap      bool `json:"-"`
+	Compress       bool `json:"-"`
 }
 
 type NpmRegistryConfig struct {
@@ -327,6 +328,7 @@ func normalizeConfig(config *Config) {
 	config.CloudflareZoneID = cmp.Or(config.CloudflareZoneID, legacy.CloudflareZoneID, os.Getenv("CLOUDFLARE_ZONE_ID"), os.Getenv("PURGE_CLOUDFLARE_ZONE_ID"))
 	config.CloudflareAPIToken = cmp.Or(config.CloudflareAPIToken, legacy.CloudflareAPIToken, os.Getenv("CLOUDFLARE_API_TOKEN"), os.Getenv("PURGE_CLOUDFLARE_API_TOKEN"))
 	config.PurgeDisabled = bytes.Equal(legacy.EnableRaw, []byte("false")) || os.Getenv("PURGE_CACHE") == "false"
+	config.PurgeAnonymous = bytes.Equal(legacy.EnableRaw, []byte("true")) || os.Getenv("PURGE_CACHE") == "true"
 	config.Compress = !(bytes.Equal(config.CompressRaw, []byte("false")) || os.Getenv("COMPRESS") == "false")
 	config.SourceMap = !(bytes.Equal(config.SourceMapRaw, []byte("false")) || (os.Getenv("SOURCEMAP") == "false" || os.Getenv("SOURCE_MAP") == "false"))
 	config.Minify = !(bytes.Equal(config.MinifyRaw, []byte("false")) || os.Getenv("MINIFY") == "false")

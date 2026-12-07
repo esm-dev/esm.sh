@@ -115,7 +115,17 @@ func (s *Handler) loadCompiler(ctx context.Context, compiler, version, filename,
 			Platform: esbuild.PlatformBrowser,
 			Target:   esbuild.ES2022,
 			Bundle:   true,
-			External: []string{"node:*"},
+			Plugins: []esbuild.Plugin{{
+				Name: "node-builtins",
+				Setup: func(build esbuild.PluginBuild) {
+					build.OnResolve(esbuild.OnResolveOptions{Filter: ".*"}, func(args esbuild.OnResolveArgs) (esbuild.OnResolveResult, error) {
+						if strings.HasPrefix(args.Path, "node:") || nodejs.BuiltinModules[args.Path] {
+							return esbuild.OnResolveResult{Path: "node:" + strings.TrimPrefix(args.Path, "node:"), External: true}, nil
+						}
+						return esbuild.OnResolveResult{}, nil
+					})
+				},
+			}},
 		})
 		if len(result.Errors) > 0 {
 			return nil, errors.New(result.Errors[0].Text)

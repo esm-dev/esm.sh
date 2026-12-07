@@ -12,6 +12,9 @@ import (
 )
 
 var ValidName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// [warning] GitHub logins may contain hyphens, so a site name must not; otherwise `alice` + `bob-blog` takes `alice-bob` + `blog`.
+var ValidSiteName = regexp.MustCompile(`^[a-z0-9]+$`)
 var doubleNameID = regexp.MustCompile(`(?i)^<meta\s+name\s*=\s*["']appid["']\s+name\s*=\s*["']([^"']+)["']\s*/?>$`)
 
 func ValidID(id string) bool {

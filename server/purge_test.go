@@ -821,6 +821,11 @@ func TestPurgeRouteRegressions(t *testing.T) {
 		secret := cfg.GitHubClientSecret
 		cfg.GitHubClientSecret = ""
 		defer func() { cfg.GitHubClientSecret = secret }()
+		if res := post(`{"specifier":"purge-missing"}`, ""); res.Code != 403 {
+			t.Fatal("expected anonymous purge disabled by default without OAuth configuration", res.Code)
+		}
+		cfg.PurgeAnonymous = true
+		defer func() { cfg.PurgeAnonymous = false }()
 		for i := range 6 {
 			if res := post(`{"specifier":"purge-missing"}`, ""); res.Code == 401 || res.Code == 429 != (i == 5) {
 				t.Fatal("expected anonymous purge limited per IP without OAuth configuration", i, res.Code)

@@ -95,8 +95,8 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 			return
 		}
 	}
-	if query.Has("name") && (!website.ValidName.MatchString(name) || len(login)+1+len(name) > 63) {
-		writeJSONError(w, 400, "use lowercase letters, digits, and single hyphens in the website name and keep the full app ID within 63 characters")
+	if query.Has("name") && (!website.ValidSiteName.MatchString(name) || len(login)+1+len(name) > 63) {
+		writeJSONError(w, 400, "use only lowercase letters and digits in the website name and keep the full app ID within 63 characters")
 		return
 	}
 	if r.ContentLength == 0 {
@@ -187,10 +187,10 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 	}
 	prefix := fmt.Sprintf("websites/%d/%s/", record.owner, id)
 	var archiveKey string
+	var created bool
 	// [warning] a restored backup may predate an archive. Never overwrite an immutable release.
 	for {
 		record.version++
-		var created bool
 		archiveKey = fmt.Sprintf("%s%d.tgz", prefix, record.version)
 		created, err = s.storage.Create(r.Context(), archiveKey, data)
 		if err != nil || created {
@@ -201,6 +201,10 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 		err = s.db.update(func(tx *bolt.Tx) error { return record.save(tx, id, true) })
 	}
 	if err != nil {
+		// a created archive stays in storage, so it still counts toward the quota
+		if !created {
+			s.db.update(func(tx *bolt.Tx) error { return addWebsiteUsage(tx, record.owner, -int64(len(data))) })
+		}
 		logger.Errorf("deploy %s: %v", id, err)
 		writeJSONError(w, 500, "could not publish website")
 		return

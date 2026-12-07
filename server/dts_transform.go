@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/esm-dev/esm.sh/internal/nodejs"
 	"github.com/esm-dev/esm.sh/internal/npm"
 	"github.com/esm-dev/esm.sh/internal/storage"
 	"github.com/ije/gox/utils"
@@ -166,7 +167,7 @@ func transformDTS(ctx *BuildContext, dts string, buildArgsPrefix string, transfo
 		}()
 
 		if ctx.esmPath.PkgName == "@types/node" {
-			if strings.HasPrefix(specifier, "node:") || nodeBuiltinModules[specifier] || isRelPathSpecifier(specifier) {
+			if strings.HasPrefix(specifier, "node:") || nodejs.BuiltinModules[specifier] || isRelPathSpecifier(specifier) {
 				return specifier, nil
 			}
 		}

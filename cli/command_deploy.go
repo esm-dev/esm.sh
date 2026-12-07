@@ -32,8 +32,8 @@ Options:
 func deployCommand() error {
 	endpoint := "deploy"
 	flag.Func("name", "website name", func(name string) error {
-		if !website.ValidName.MatchString(name) {
-			return errors.New("use lowercase letters, digits, and single hyphens between words")
+		if !website.ValidSiteName.MatchString(name) {
+			return errors.New("use only lowercase letters and digits")
 		}
 		endpoint = "deploy?name=" + name
 		return nil
@@ -118,17 +118,12 @@ func deployCommand() error {
 	if out.Warning != "" {
 		fmt.Fprintln(os.Stderr, out.Warning)
 	}
-	fmt.Printf("✨ Deployed website to %s (version %d, %s)\n", out.URL, out.Version, formatUploadSize(uploadSize))
-	return nil
-}
-
-func formatUploadSize(size int) string {
-	switch {
-	case size < 1_000:
-		return fmt.Sprintf("%d B", size)
-	case size < 1_000_000:
-		return fmt.Sprintf("%.2f KB", float64(size)/1_000)
-	default:
-		return fmt.Sprintf("%.2f MB", float64(size)/1_000_000)
+	sizeText := fmt.Sprintf("%.2f MB", float64(uploadSize)/1_000_000)
+	if uploadSize < 1_000 {
+		sizeText = fmt.Sprintf("%d B", uploadSize)
+	} else if uploadSize < 1_000_000 {
+		sizeText = fmt.Sprintf("%.2f KB", float64(uploadSize)/1_000)
 	}
+	fmt.Printf("✨ Deployed website to %s (version %d, %s)\n", out.URL, out.Version, sizeText)
+	return nil
 }

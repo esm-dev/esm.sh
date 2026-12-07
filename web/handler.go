@@ -72,7 +72,7 @@ func (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			names, _ := json.Marshal(slices.Sorted(maps.Keys(files)))
 			var tailwind []string
 			for name, data := range files {
-				if path.Ext(name) == ".css" && website.NeedsBuild(name, data) {
+				if path.Ext(name) == ".css" && website.NeedsBuild(name, data, 0) {
 					tailwind = append(tailwind, "/"+name)
 				}
 			}
@@ -104,7 +104,7 @@ func (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	website.ServeFiles(w, r, files, 0, false, s.config.Fallback, func(ctx context.Context, name string) ([]byte, error) {
 		ext := path.Ext(name)
 		refresh := framework != "" && website.IsModule(ext) && ext != ".svelte" && ext != ".vue"
-		if !refresh && !website.NeedsBuild(name, files[name]) {
+		if !refresh && !website.NeedsBuild(name, files[name], 0) {
 			return files[name], nil
 		}
 		s.mu.Lock()

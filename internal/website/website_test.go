@@ -85,3 +85,20 @@ func TestServeFilesPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildPinnedJS(t *testing.T) {
+	src := []byte("import { a } from \"./util.js\";\nfunction keep() { return a }\nconst lazy = () => import(\"../lazy.mjs\");\n")
+	if NeedsBuild("main.js", src, 0) || !NeedsBuild("main.js", src, 2) || NeedsBuild("plain.js", []byte("var x = 1"), 2) {
+		t.Fatal("unexpected NeedsBuild result")
+	}
+	for _, name := range []string{"main.js", "main.mjs"} {
+		out, err := Build(t.Context(), name, map[string][]byte{name: src}, 2, TransformOptions{Minify: true}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code := string(out)
+		if !strings.Contains(code, `"./util.js?rev=2"`) || !strings.Contains(code, `"../lazy.mjs?rev=2"`) || !strings.Contains(code, "function keep()") {
+			t.Fatalf("%s: %s", name, code)
+		}
+	}
+}

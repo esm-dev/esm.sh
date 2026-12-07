@@ -5,7 +5,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/esm-dev/esm.sh/internal/npm"
+	"github.com/esm-dev/esm.sh/internal/mime"
 )
 
 func IsModule(ext string) bool {
@@ -17,8 +17,7 @@ func IsModule(ext string) bool {
 }
 
 func Supported(name string) bool {
-	ext := path.Ext(name)
-	return IsModule(ext) || ext == ".css" || len(ext) > 1 && npm.AssetExts[ext[1:]]
+	return IsModule(path.Ext(name)) || mime.GetContentType(name) != ""
 }
 
 func validName(name string) bool {

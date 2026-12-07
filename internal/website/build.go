@@ -33,9 +33,16 @@ var tailwindImport = regexp.MustCompile(`(?i)@import\s+(?:url\(\s*)?["']tailwind
 
 type Loader func(ctx context.Context, compiler, version, filename, code string) (string, string, error)
 
-func NeedsBuild(name string, source []byte) bool {
-	ext := path.Ext(name)
-	return (IsModule(ext) && ext != ".js" && ext != ".mjs") || (ext == ".css" && tailwindImport.Match(source))
+// [warning] a pinned release must also pin the relative imports of plain JS, or it loads files from the latest release.
+func NeedsBuild(name string, source []byte, version int) bool {
+	switch ext := path.Ext(name); ext {
+	case ".js", ".mjs":
+		return version > 0 && bytes.Contains(source, []byte("import"))
+	case ".css":
+		return tailwindImport.Match(source)
+	default:
+		return IsModule(ext)
+	}
 }
 
 func Build(ctx context.Context, name string, files map[string][]byte, version int, options TransformOptions, load Loader) ([]byte, error) {
@@ -74,6 +81,10 @@ func Build(ctx context.Context, name string, files map[string][]byte, version in
 		}
 	}
 	lang := ext[1:]
+	if lang == "js" || lang == "mjs" {
+		// [warning] plain JS may be a classic script: minifying or tree shaking may remove or rename its globals.
+		lang, options.Minify, options.KeepUnused = "js", false, true
+	}
 	code := string(files[name])
 	if lang == "svelte" || lang == "vue" {
 		compilerVersion := "3.5.13"

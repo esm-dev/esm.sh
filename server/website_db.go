@@ -430,16 +430,16 @@ func (db *websiteDB) reserve(uid int64, login, name string) (string, error) {
 		}
 		for {
 			first, second := websiteWords[rand.IntN(len(websiteWords))], websiteWords[rand.IntN(len(websiteWords))]
-			base := login + "-" + first + "-" + second
-			if first == second || len(base)+len("-100") > 63 {
+			base := login + "-" + first + second
+			if first == second || len(base)+len("100") > 63 {
 				continue
 			}
 			id = base
-			for index := 1; len(id) <= 63; index++ {
+			for index := 2; len(id) <= 63; index++ {
 				if sites.Get([]byte(id)) == nil {
 					return (websiteRecord{owner: uid}).save(tx, id, true)
 				}
-				id = base + "-" + strconv.Itoa(index)
+				id = base + strconv.Itoa(index)
 			}
 		}
 	})

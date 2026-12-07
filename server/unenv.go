@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/esm-dev/esm.sh/internal/nodejs"
 	"github.com/esm-dev/esm.sh/internal/npm"
 	esbuild "github.com/ije/esbuild-internal/api"
 )
@@ -82,8 +83,8 @@ func buildUnenvNodeRuntime() (err error) {
 		return err
 	}
 
-	endpoints := make([]esbuild.EntryPoint, 0, len(nodeBuiltinModules))
-	for name := range nodeBuiltinModules {
+	endpoints := make([]esbuild.EntryPoint, 0, len(nodejs.BuiltinModules))
+	for name := range nodejs.BuiltinModules {
 		// currently the module "sys" is just a alias of "util", no need to build it
 		if name != "sys" {
 			filename := path.Join(wd, "node_modules", unenvPkg.Name+"/dist/runtime/node/"+name+".mjs")

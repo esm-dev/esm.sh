@@ -23,6 +23,7 @@ import (
 	"unicode"
 
 	"github.com/esm-dev/esm.sh/internal/importmap"
+	"github.com/esm-dev/esm.sh/internal/nodejs"
 	"github.com/esm-dev/esm.sh/internal/npm"
 	"github.com/esm-dev/esm.sh/internal/storage"
 	"github.com/esm-dev/esm.sh/internal/website"
@@ -198,8 +199,12 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 					writeJSONError(w, 403, "cache purge is disabled")
 					return
 				}
-				// [warning] without GitHub OAuth, purge is open to everyone and limited per IP.
+				// [warning] without GitHub OAuth, purge is open to everyone and limited per IP, so it must be enabled explicitly.
 				rateKey := "purge-ip:" + rateClient(r)
+				if !githubOAuthEnabled() && !config.PurgeAnonymous {
+					writeJSONError(w, 403, "cache purge requires GitHub OAuth")
+					return
+				}
 				if githubOAuthEnabled() {
 					session := requireGitHubLogin(w, r)
 					if session == nil {
@@ -566,7 +571,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			name := pathname[6:]
 			js, ok := getNodeRuntimeJS(name)
 			if !ok {
-				if !nodeBuiltinModules[strings.TrimSuffix(name, ".mjs")] {
+				if !nodejs.BuiltinModules[strings.TrimSuffix(name, ".mjs")] {
 					header.Set("Cache-Control", ccImmutable)
 					writeStatus(w, 404, "Not Found")
 					return

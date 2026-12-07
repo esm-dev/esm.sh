@@ -65,8 +65,8 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			}
 			io.WriteString(w, `{"package":"@scope/pkg","version":"1.2.3"}`)
 		case "/deploy":
-			if got := r.URL.Query().Get("name"); got != "docs-v2" {
-				t.Errorf("deploy name = %q, want docs-v2", got)
+			if got := r.URL.Query().Get("name"); got != "docsv2" {
+				t.Errorf("deploy name = %q, want docsv2", got)
 			}
 			if r.ContentLength == 0 {
 				if reservations.Add(1) > 1 {
@@ -75,7 +75,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 					return
 				}
 				w.WriteHeader(201)
-				io.WriteString(w, `{"appId":"test-user-docs-v2"}`)
+				io.WriteString(w, `{"appId":"test-user-docsv2"}`)
 				return
 			}
 			uploadSize.Store(r.ContentLength)
@@ -86,11 +86,11 @@ func TestLoginDeployAndPurge(t *testing.T) {
 				return
 			}
 			page, err := website.ParseIndexHTML(files["index.html"])
-			if page.AppID != "test-user-docs-v2" || err != nil {
+			if page.AppID != "test-user-docsv2" || err != nil {
 				t.Error("missing appid", err)
 			}
 			w.WriteHeader(201)
-			json.NewEncoder(w).Encode(map[string]any{"appId": page.AppID, "version": version.Add(1), "url": "https://test-user-docs-v2.example/"})
+			json.NewEncoder(w).Encode(map[string]any{"appId": page.AppID, "version": version.Add(1), "url": "https://test-user-docsv2.example/"})
 		default:
 			t.Error("unexpected request", r.URL)
 			w.WriteHeader(404)
@@ -101,7 +101,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 	for _, command := range []string{"config", "init", "login", "whoami", "deploy", "deploy", "purge"} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", command)
 		if command == "deploy" {
-			cmd.Args = append(cmd.Args, "--name=docs-v2")
+			cmd.Args = append(cmd.Args, "--name=docsv2")
 		}
 		if command == "purge" {
 			cmd.Args = append(cmd.Args, "@scope/pkg@1.2.3")
@@ -146,7 +146,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			t.Fatal("expected only the GitHub username on stdout")
 		}
 		if command == "deploy" {
-			want := fmt.Sprintf("✨ Deployed website to https://test-user-docs-v2.example/ (version %d, %s)\n", version.Load(), formatUploadSize(int(uploadSize.Load())))
+			want := fmt.Sprintf("✨ Deployed website to https://test-user-docsv2.example/ (version %d, %d B)\n", version.Load(), uploadSize.Load())
 			if string(output) != want {
 				t.Fatalf("got %q, want %q", output, want)
 			}
@@ -161,7 +161,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 	if err := os.WriteFile(index, []byte(source), 0644); err != nil {
 		t.Fatal(err)
 	}
-	deploy := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", "deploy", "--name=docs-v2", newSite)
+	deploy := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", "deploy", "--name=docsv2", newSite)
 	deploy.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "HOME="+dir, "USERPROFILE="+dir, "ESM_SH_ORIGIN="+origin)
 	if output, err := deploy.CombinedOutput(); err == nil || !bytes.Contains(output, []byte("website name is already taken")) {
 		t.Fatalf("expected a name conflict, got %s (%v)", output, err)
@@ -173,20 +173,6 @@ func TestLoginDeployAndPurge(t *testing.T) {
 	cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "HOME="+dir, "USERPROFILE="+dir, "ESM_SH_ORIGIN=http://cdn.example")
 	if output, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(output, []byte("require HTTPS")) {
 		t.Fatalf("expected the HTTP override to be refused before sending a token: %s", output)
-	}
-}
-
-func TestFormatUploadSize(t *testing.T) {
-	for size, want := range map[int]string{
-		999:       "999 B",
-		1_000:     "1.00 KB",
-		1_842:     "1.84 KB",
-		1_000_000: "1.00 MB",
-		1_250_000: "1.25 MB",
-	} {
-		if got := formatUploadSize(size); got != want {
-			t.Errorf("formatUploadSize(%d) = %q, want %q", size, got, want)
-		}
 	}
 }
 

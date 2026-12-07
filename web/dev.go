@@ -14,46 +14,24 @@ import (
 
 var esmTarget = regexp.MustCompile(`/(es20[0-9]{2}|esnext|deno|denonext|node)/`)
 
-func devImportURL(raw, cdn, target string) string {
-	if !strings.HasPrefix(raw, importmap.DefaultCDNOrigin+"/") && (cdn == "" || !strings.HasPrefix(raw, cdn+"/")) {
-		return raw
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return raw
-	}
-	segment, rest, _ := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/")
-	pkg, options, _ := strings.Cut(segment, "&")
-	name, _, _ := strings.Cut(strings.TrimPrefix(pkg, "*"), "@")
-	switch name {
-	case "react", "react-dom", "preact", "vue", "svelte":
-	default:
-		return raw
-	}
-	if strings.HasSuffix(u.Path, ".mjs") && esmTarget.MatchString(u.Path) {
-		if !strings.HasSuffix(u.Path, ".development.mjs") {
-			u.Path = strings.TrimSuffix(u.Path, ".mjs") + ".development.mjs"
-		}
-	} else if strings.HasSuffix(u.Path, "/") {
-		args, _ := url.ParseQuery(options)
-		args.Set("dev", "")
-		if target != "" && !args.Has("target") {
-			args.Set("target", target)
-		}
-		u.Path = "/" + pkg + "&" + args.Encode() + "/" + rest
-	} else {
-		q := u.Query()
-		q.Set("dev", "")
-		if target != "" && !q.Has("target") {
-			q.Set("target", target)
-		}
-		u.RawQuery = q.Encode()
-	}
-	return u.String()
-}
-
 func devImports(imports, root map[string]string, config importmap.Config) {
+	cdn := config.CDNOrigin()
 	for key, raw := range imports {
+		if !strings.HasPrefix(raw, importmap.DefaultCDNOrigin+"/") && (cdn == "" || !strings.HasPrefix(raw, cdn+"/")) {
+			continue
+		}
+		u, err := url.Parse(raw)
+		if err != nil {
+			continue
+		}
+		segment, rest, _ := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/")
+		pkgName, options, _ := strings.Cut(segment, "&")
+		name, _, _ := strings.Cut(strings.TrimPrefix(pkgName, "*"), "@")
+		switch name {
+		case "react", "react-dom", "preact", "vue", "svelte":
+		default:
+			continue
+		}
 		pkg, _, _ := strings.Cut(key, "/")
 		main := imports[pkg]
 		if main == "" {
@@ -62,10 +40,29 @@ func devImports(imports, root map[string]string, config importmap.Config) {
 		target := config.Target
 		if match := esmTarget.FindStringSubmatch(main); match != nil {
 			target = match[1]
-		} else if u, err := url.Parse(main); err == nil && u.Query().Has("target") {
-			target = u.Query().Get("target")
+		} else if m, err := url.Parse(main); err == nil && m.Query().Has("target") {
+			target = m.Query().Get("target")
 		}
-		imports[key] = devImportURL(raw, config.CDNOrigin(), target)
+		if strings.HasSuffix(u.Path, ".mjs") && esmTarget.MatchString(u.Path) {
+			if !strings.HasSuffix(u.Path, ".development.mjs") {
+				u.Path = strings.TrimSuffix(u.Path, ".mjs") + ".development.mjs"
+			}
+		} else if strings.HasSuffix(u.Path, "/") {
+			args, _ := url.ParseQuery(options)
+			args.Set("dev", "")
+			if target != "" && !args.Has("target") {
+				args.Set("target", target)
+			}
+			u.Path = "/" + pkgName + "&" + args.Encode() + "/" + rest
+		} else {
+			q := u.Query()
+			q.Set("dev", "")
+			if target != "" && !q.Has("target") {
+				q.Set("target", target)
+			}
+			u.RawQuery = q.Encode()
+		}
+		imports[key] = u.String()
 	}
 	for _, pkg := range []string{"react", "preact"} {
 		if imports[pkg+"/jsx-dev-runtime"] != "" || imports[pkg+"/"] != "" {

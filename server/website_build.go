@@ -21,7 +21,7 @@ var websiteBuildErrors = expirable.NewLRU[string, error](4096, nil, 10*time.Minu
 
 func (s *websiteServer) builtFile(ctx context.Context, release, name string, files map[string][]byte, version int) ([]byte, error) {
 	source := files[name]
-	if !website.NeedsBuild(name, source) {
+	if !website.NeedsBuild(name, source, version) {
 		return source, nil
 	}
 	key := "website-builds/v3/" + strings.TrimPrefix(release, "websites/") + "/" + name

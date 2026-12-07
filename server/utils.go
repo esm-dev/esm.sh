@@ -34,7 +34,7 @@ func isCommitish(s string) bool {
 	return len(s) >= 7 && len(s) <= 40 && valid.IsHexString(s)
 }
 
-// isNodeBuiltinSpecifier checks if the given specifier uses the `node:` scheme, including builtins missing from `nodeBuiltinModules`.
+// isNodeBuiltinSpecifier checks if the given specifier uses the `node:` scheme, including builtins missing from `nodejs.BuiltinModules`.
 func isNodeBuiltinSpecifier(specifier string) bool {
 	return strings.HasPrefix(specifier, "node:")
 }

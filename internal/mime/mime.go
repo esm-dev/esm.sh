@@ -10,6 +10,7 @@ var mimeExts = map[string][]string{
 	"application/javascript;":       {"js", "mjs", "cjs"},
 	"application/json;":             {"json", "map"},
 	"application/json5;":            {"json5"},
+	"application/manifest+json;":    {"webmanifest"},
 	"application/jsonc;":            {"jsonc"},
 	"application/pdf":               {"pdf"},
 	"application/tar":               {"tar"},
@@ -67,7 +68,7 @@ func init() {
 			k = strings.TrimSuffix(k, ";") + "; charset=utf-8"
 		}
 		for _, ext := range v {
-			mimeTypes["."+ext] = k
+			mimeTypes["."+strings.ToLower(ext)] = k
 		}
 	}
 	mimeExts = nil
@@ -75,8 +76,8 @@ func init() {
 
 // GetContentType returns the MIME type of the file with the given filename.
 func GetContentType(filename string) string {
-	extname := path.Ext(filename)
-	if extname == ".gz" && strings.HasSuffix(filename, ".tar.gz") {
+	extname := strings.ToLower(path.Ext(filename))
+	if extname == ".gz" && strings.HasSuffix(strings.ToLower(filename), ".tar.gz") {
 		extname = ".tar.gz"
 	}
 	contentType := mimeTypes[extname]

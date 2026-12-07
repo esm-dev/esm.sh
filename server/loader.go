@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/esm-dev/esm.sh/internal/deno"
+	"github.com/esm-dev/esm.sh/internal/nodejs"
 	esbuild "github.com/ije/esbuild-internal/api"
 )
 
@@ -87,7 +88,7 @@ func buildLoader(wd, loaderJs, outfile string, external ...string) (err error) {
 			Name: "resolver",
 			Setup: func(build esbuild.PluginBuild) {
 				build.OnResolve(esbuild.OnResolveOptions{Filter: ".*"}, func(args esbuild.OnResolveArgs) (esbuild.OnResolveResult, error) {
-					if strings.HasPrefix(args.Path, "node:") || nodeBuiltinModules[args.Path] {
+					if strings.HasPrefix(args.Path, "node:") || nodejs.BuiltinModules[args.Path] {
 						return esbuild.OnResolveResult{Path: "node:" + strings.TrimPrefix(args.Path, "node:"), External: true}, nil
 					}
 					if strings.HasPrefix(args.Path, "jsr:") {

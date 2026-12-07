@@ -26,6 +26,7 @@ type TransformOptions struct {
 	SourceMap       string          `json:"sourceMap"`
 	Minify          bool            `json:"minify"`
 	HotContext      bool            `json:"-"`
+	KeepUnused      bool            `json:"-"`
 }
 
 type TransformOutput struct {
@@ -94,6 +95,10 @@ func Transform(options TransformOptions, importMap *importmap.ImportMap, version
 		Loader:     loader,
 	}
 	solidJSXRuntimes := set.New[string]()
+	treeShaking := esbuild.TreeShakingTrue
+	if options.KeepUnused {
+		treeShaking = esbuild.TreeShakingFalse
+	}
 	opts := esbuild.BuildOptions{
 		Stdin:             stdin,
 		Platform:          esbuild.PlatformBrowser,
@@ -106,7 +111,7 @@ func Transform(options TransformOptions, importMap *importmap.ImportMap, version
 		MinifyIdentifiers: options.Minify,
 		Sourcemap:         sourceMap,
 		Bundle:            true,
-		TreeShaking:       esbuild.TreeShakingTrue,
+		TreeShaking:       treeShaking,
 		Outdir:            "/esbuild",
 		Write:             false,
 		Plugins: []esbuild.Plugin{
