@@ -34,7 +34,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 					t.Error("unexpected credentials on login start")
 				}
 				w.WriteHeader(http.StatusCreated)
-				io.WriteString(w, `{"id":"abcd2345xyz","secret":"poll-secret"}`)
+				io.WriteString(w, `{"id":"abcd2345xyz","secret":"poll-secret","code":"ABCD-2345"}`)
 				return
 			}
 			if r.URL.Query().Get("id") != "abcd2345xyz" || r.Header.Get("Authorization") != "Bearer poll-secret" {
@@ -105,7 +105,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 		}
 		cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "ESM_SH_ORIGIN=", "HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+dir, "AppData="+dir)
 		if command == "purge" {
-			cmd.Env = append(cmd.Env, "ESM_SH_ORIGIN=https://other.example")
+			cmd.Env = append(cmd.Env, "ESM_SH_ORIGIN="+origin)
 		}
 		output, err := cmd.CombinedOutput()
 		if err != nil {
@@ -117,7 +117,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			}
 		}
 		if command == "login" {
-			if string(output) != "Open "+origin+"/auth/abcd2345xyz and sign in with GitHub.\nSigned in as test-user\n" {
+			if string(output) != "Open "+origin+"/auth/abcd2345xyz, enter the code ABCD-2345, and sign in with GitHub.\nSigned in as test-user\n" {
 				t.Fatal("unexpected login output")
 			}
 			filename := filepath.Join(dir, ".esm.sh", "authInfo")
@@ -136,7 +136,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			t.Fatal("expected only the GitHub username on stdout")
 		}
 		if command == "deploy" {
-			want := fmt.Sprintf("Deployed website to https://maple-abc012.example/, version %d, uploaded %s\n", version.Load(), formatUploadSize(int(uploadSize.Load())))
+			want := fmt.Sprintf("✨ Deployed website to https://maple-abc012.example/ (version %d, %s)\n", version.Load(), formatUploadSize(int(uploadSize.Load())))
 			if string(output) != want {
 				t.Fatalf("got %q, want %q", output, want)
 			}

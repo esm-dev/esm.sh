@@ -188,15 +188,10 @@ func purgePackageCache(npmrc *NpmRC, metaDB *BuildMetaDB, esmStorage storage.Sto
 	return resp, nil
 }
 
-// purgeRateAllowed reports whether the client is within the purge rate limit,
-// since each purge forces a costly rebuild of the target package. The sliding
-// window lives in the shared TTL cache, so idle clients are garbage collected.
-func purgeRateAllowed(userID int64) bool {
-	const (
-		window    = time.Minute
-		rateLimit = 5
-	)
-	key := "purge-rate:" + strconv.FormatInt(userID, 10)
+// rateAllowed reports whether the key made fewer than limit calls in the last minute.
+func rateAllowed(key string, limit int) bool {
+	const window = time.Minute
+	key = "rate:" + key
 	unlock := cacheMutex.Lock(key)
 	defer unlock()
 	now := time.Now().UnixMilli()
@@ -206,7 +201,7 @@ func purgeRateAllowed(userID int64) bool {
 	}
 	// copy before mutating: the cached slice may still be read by another request
 	times = slices.DeleteFunc(slices.Clone(times), func(when int64) bool { return now-when > window.Milliseconds() })
-	if len(times) >= rateLimit {
+	if len(times) >= limit {
 		setCacheItem(key, times, window)
 		return false
 	}

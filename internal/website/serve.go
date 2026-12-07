@@ -147,6 +147,12 @@ func ServeFiles(w http.ResponseWriter, r *http.Request, files map[string][]byte,
 		if data, ok = files[name+".html"]; ok {
 			name += ".html"
 		} else if data, ok = files[name+"/index.html"]; ok {
+			if !strings.HasSuffix(r.URL.Path, "/") {
+				u := *r.URL
+				u.Path += "/"
+				http.Redirect(w, r, u.RequestURI(), http.StatusFound)
+				return
+			}
 			name += "/index.html"
 		}
 	}

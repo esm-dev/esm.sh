@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/esm-dev/esm.sh/internal/importmap"
@@ -39,8 +40,9 @@ func purgeCommand() error {
 	if _, err := importmap.SpecifierPath(specifier); err != nil {
 		return err
 	}
-	api, err := authenticatedAPI("")
-	if err != nil {
+	api, err := authenticatedAPI(os.Getenv("ESM_SH_ORIGIN"))
+	// [warning] servers without GitHub OAuth accept purges without a token.
+	if err != nil && !errors.Is(err, errNotLoggedIn) {
 		return err
 	}
 	body, err := json.Marshal(map[string]string{"specifier": specifier})

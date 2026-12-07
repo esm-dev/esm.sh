@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/esm-dev/esm.sh/internal/storage"
 	"github.com/esm-dev/esm.sh/internal/website"
@@ -23,14 +25,15 @@ type websiteServer struct {
 	storage  storage.Storage
 	db       *websiteDB
 	archives *lru.Cache[string, map[string][]byte]
+	cached   atomic.Int64
 	locks    keyedMutex
 	uploads  chan struct{}
 	loads    chan struct{}
 }
 
 func websiteRouter(store storage.Storage, db *websiteDB, logger *log.Logger, next http.Handler) http.Handler {
-	archives, _ := lru.New[string, map[string][]byte](2)
-	sites := &websiteServer{storage: store, db: db, archives: archives, uploads: make(chan struct{}, 2), loads: make(chan struct{}, 2)}
+	sites := &websiteServer{storage: store, db: db, uploads: make(chan struct{}, 2), loads: make(chan struct{}, 2)}
+	sites.archives, _ = lru.NewWithEvict(1024, func(_ string, files map[string][]byte) { sites.cached.Add(-archiveSize(files)) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := strings.TrimSuffix(strings.ToLower((&url.URL{Host: r.Host}).Hostname()), ".")
 		// [warning] only app IDs claim the host, so the CDN still works on names like `esm.localhost`.
@@ -71,20 +74,26 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 		writeJSON(w, 201, map[string]string{"appId": id})
 		return
 	}
-	select {
-	case s.uploads <- struct{}{}:
-		defer func() { <-s.uploads }()
-	case <-r.Context().Done():
+	unlockUpload, err := s.locks.LockContext(r.Context(), "upload/"+strconv.FormatInt(session.ID, 10))
+	if err != nil {
 		return
 	}
-	body := http.MaxBytesReader(w, r.Body, website.MaxArchive)
-	data, err := io.ReadAll(body)
+	defer unlockUpload()
+	// [warning] a slow client must not hold its upload forever.
+	http.NewResponseController(w).SetReadDeadline(time.Now().Add(5 * time.Minute))
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, website.MaxArchive))
 	if err != nil {
 		if _, ok := err.(*http.MaxBytesError); ok {
 			writeJSONError(w, 413, "website archive is too large")
 		} else {
 			writeJSONError(w, 400, "could not read website archive")
 		}
+		return
+	}
+	select {
+	case s.uploads <- struct{}{}:
+		defer func() { <-s.uploads }()
+	case <-r.Context().Done():
 		return
 	}
 	files, err := website.ReadArchive(bytes.NewReader(data))
@@ -132,7 +141,7 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 		return
 	}
 
-	s.archives.Add(archiveKey, files)
+	s.cache(archiveKey, files)
 	host := id + "." + config.WebsiteHost
 	origin, _ := url.Parse(getOrigin(r))
 	result := map[string]any{"appId": id, "version": record.version}
@@ -199,7 +208,7 @@ func (s *websiteServer) serve(w http.ResponseWriter, r *http.Request, id string)
 			}
 			<-s.loads
 			if err == nil {
-				s.archives.Add(key, files)
+				s.cache(key, files)
 			}
 		}
 		unlock()
@@ -215,4 +224,21 @@ func (s *websiteServer) serve(w http.ResponseWriter, r *http.Request, id string)
 	website.ServeFiles(w, r, files, version, requested > 0, "", func(ctx context.Context, name string) ([]byte, error) {
 		return s.builtFile(ctx, prefix+strconv.Itoa(version), name, files, version)
 	})
+}
+
+func (s *websiteServer) cache(key string, files map[string][]byte) {
+	if ok, _ := s.archives.ContainsOrAdd(key, files); ok {
+		return
+	}
+	s.cached.Add(archiveSize(files))
+	for s.cached.Load() > 256<<20 && s.archives.Len() > 1 {
+		s.archives.RemoveOldest()
+	}
+}
+
+func archiveSize(files map[string][]byte) (n int64) {
+	for name, data := range files {
+		n += int64(len(name) + len(data))
+	}
+	return
 }

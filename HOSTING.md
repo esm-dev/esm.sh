@@ -56,9 +56,9 @@ Set both `githubClientId` and `githubClientSecret`, or `GITHUB_CLIENT_ID` and `G
 
 If you already have an OAuth app for this server, update its callback URL to `/auth` on the public origin. Both CLI commands accept the token issued by `esm.sh login` for 30 days.
 
-The CLI login link `/auth/<session>` expires after 10 minutes. If you run multiple server processes, route `/auth` and all paths under `/auth/` to the same process so the browser and CLI can complete the same login.
+The CLI login link `/auth/<session>` expires after 10 minutes. The login page asks for the code that `esm.sh login` prints, so a shared link cannot sign in someone else. Each IP can start ten logins per minute. If you run multiple server processes, route `/auth` and all paths under `/auth/` to the same process so the browser and CLI can complete the same login.
 
-The old `purgeAPI.*` keys are still read. Set `PURGE_CACHE=false` or `purgeAPI.enable: false` to turn off `POST /purge`.
+Without GitHub OAuth, `POST /purge` needs no token and each IP can make five purge requests per minute. The old `purgeAPI.*` keys are still read. Set `PURGE_CACHE=false` or `purgeAPI.enable: false` to turn off `POST /purge`.
 
 #### Cloudflare Cache Purging
 

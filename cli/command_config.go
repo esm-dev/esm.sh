@@ -183,8 +183,7 @@ func configCommand(args []string, out io.Writer) error {
 	if args[0] == "set" {
 		origin := normalizeOrigin(args[2])
 		if origin == "" {
-			origin = importmap.DefaultCDNOrigin
-			fmt.Fprintln(os.Stderr, "Invalid CDN origin. Using", origin)
+			return fmt.Errorf("invalid CDN origin %q", args[2])
 		}
 		settings["cdn"] = origin
 	} else {

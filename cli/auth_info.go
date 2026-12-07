@@ -14,6 +14,8 @@ import (
 	"strings"
 )
 
+var errNotLoggedIn = errors.New("run esm.sh login first")
+
 func authToken(origin, newToken string) (string, error) {
 	dir, err := cliHome()
 	if err != nil {
@@ -65,7 +67,7 @@ func authToken(origin, newToken string) (string, error) {
 		newToken = string(data)
 	}
 	if newToken == "" {
-		return "", errors.New("run esm.sh login first")
+		return "", errNotLoggedIn
 	}
 	tokens[origin] = newToken
 	var buf bytes.Buffer

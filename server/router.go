@@ -198,9 +198,14 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 					writeJSONError(w, 403, "cache purge is disabled")
 					return
 				}
-				session := requireGitHubLogin(w, r)
-				if session == nil {
-					return
+				// [warning] without GitHub OAuth, purge is open to everyone and limited per IP.
+				rateKey := "purge-ip:" + remoteIP(r)
+				if githubOAuthEnabled() {
+					session := requireGitHubLogin(w, r)
+					if session == nil {
+						return
+					}
+					rateKey = "purge-uid:" + strconv.FormatInt(session.ID, 10)
 				}
 				var req purgeRequest
 				err := json.NewDecoder(io.LimitReader(r.Body, MB)).Decode(&req)
@@ -219,7 +224,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 					writeJSONError(w, 400, err.Error())
 					return
 				}
-				if !purgeRateAllowed(session.ID) {
+				if !rateAllowed(rateKey, 5) {
 					writeJSONError(w, 429, "too many purge requests, please try again later")
 					return
 				}

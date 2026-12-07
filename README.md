@@ -319,12 +319,12 @@ The `raw` mode works just like other CDN services, unpkg.com(https://unpkg.com/)
 
 ## Purge Cache
 
-Sign in with GitHub, then pass a package specifier or an esm.sh URL to `esm.sh purge`.
+Sign in with GitHub, then pass a package specifier to `esm.sh purge`.
 
 ```sh
 esm.sh login
 esm.sh purge react@19.0.0
-esm.sh purge https://esm.sh/@scope/pkg@1.0.1
+esm.sh purge @scope/pkg@1.0.1
 ```
 
 An exact version removes its cached builds, type declarations, local npm store copy, and version resolution. The next request rebuilds the package. A bare name, dist-tag, range, or GitHub branch refreshes version resolution. The next request reuses the build if the resolved version or commit is the same.
@@ -335,7 +335,7 @@ Scripts can send the same login token to `POST /purge`. Each GitHub account can 
 curl https://esm.sh/purge \
   -H "Authorization: Bearer $SESSION" \
   -H "Content-Type: application/json" \
-  -d '{"url":"react@19.0.0"}'
+  -d '{"specifier":"react@19.0.0"}'
 ```
 
 The JSON response includes the resolved package and version, the removed artifacts and cache keys, and a URL to request the package again. For self-hosted servers, see [Cache Purge configuration](./HOSTING.md#cache-purge).
