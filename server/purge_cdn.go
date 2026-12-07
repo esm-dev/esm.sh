@@ -13,8 +13,6 @@ import (
 
 var cloudflareAPIBaseURL = "https://api.cloudflare.com"
 
-// apiHTTPClient is a short-timeout client for the OAuth and CDN APIs, kept
-// separate from the module-fetch client.
 var apiHTTPClient = &http.Client{Timeout: 15 * time.Second}
 
 // purgeCloudflareCache evicts all URL variants under the package's normal and

@@ -3,6 +3,7 @@ package oxide
 import (
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -33,4 +34,9 @@ func TestScanCandidates(t *testing.T) {
 			t.Fatalf("%s %s: %v", tc.ext, tc.source, slices.Sorted(maps.Keys(got)))
 		}
 	}
+}
+
+func TestScanCandidatesLongLine(t *testing.T) {
+	// takes minutes without the scan window
+	ScanCandidates([]byte(strings.Repeat("a-[", 200000)), ".html", map[string]struct{}{})
 }

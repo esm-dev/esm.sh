@@ -188,7 +188,6 @@ func purgePackageCache(npmrc *NpmRC, metaDB *BuildMetaDB, esmStorage storage.Sto
 	return resp, nil
 }
 
-// rateAllowed reports whether the key made fewer than limit calls in the last minute.
 func rateAllowed(key string, limit int) bool {
 	const window = time.Minute
 	key = "rate:" + key

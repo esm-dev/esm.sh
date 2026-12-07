@@ -37,6 +37,7 @@ var (
 	pendingBackup     = []byte("pendingBackup")
 	errWebsiteVersion = errors.New("version not found")
 	errWebsiteQuota   = errors.New("each account can create up to 100 websites")
+	errWebsiteStorage = errors.New("each account can store up to 1 GiB of website deployments")
 )
 
 type websiteRecord struct {
@@ -379,6 +380,20 @@ func (record websiteRecord) save(tx *bolt.Tx, id string, quota bool) error {
 	}
 	value := binary.BigEndian.AppendUint64(nil, uint64(record.owner))
 	return sites.Put(key, binary.BigEndian.AppendUint64(value, uint64(record.version)))
+}
+
+// [warning] usage only grows: archives are immutable releases and are never deleted.
+func addWebsiteUsage(tx *bolt.Tx, uid int64, size int64) error {
+	meta := tx.Bucket(websiteMeta)
+	key := []byte("usage:" + strconv.FormatInt(uid, 10))
+	var used int64
+	if b := meta.Get(key); len(b) == 8 {
+		used = int64(binary.BigEndian.Uint64(b))
+	}
+	if used+size > 1<<30 {
+		return errWebsiteStorage
+	}
+	return meta.Put(key, binary.BigEndian.AppendUint64(nil, uint64(used+size)))
 }
 
 func (db *websiteDB) get(id string, version int) (record websiteRecord, err error) {

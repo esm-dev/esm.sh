@@ -8,11 +8,16 @@ import (
 	"io"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/esm-dev/esm.sh/internal/npm"
 	"github.com/esm-dev/esm.sh/internal/storage"
 	"github.com/esm-dev/esm.sh/internal/website"
+	"github.com/hashicorp/golang-lru/v2/expirable"
 )
+
+// [warning] releases are immutable, so a failed build would fail again; do not rerun it on every request.
+var websiteBuildErrors = expirable.NewLRU[string, error](4096, nil, 10*time.Minute)
 
 func (s *websiteServer) builtFile(ctx context.Context, release, name string, files map[string][]byte, version int) ([]byte, error) {
 	source := files[name]
@@ -20,11 +25,17 @@ func (s *websiteServer) builtFile(ctx context.Context, release, name string, fil
 		return source, nil
 	}
 	key := "website-builds/v2/" + strings.TrimPrefix(release, "websites/") + "/" + name
+	if err, ok := websiteBuildErrors.Get(key); ok {
+		return nil, err
+	}
 	unlock, err := s.locks.LockContext(ctx, key)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
+	if err, ok := websiteBuildErrors.Get(key); ok {
+		return nil, err
+	}
 	f, _, err := s.storage.Get(key)
 	if err == nil {
 		defer f.Close()
@@ -41,6 +52,9 @@ func (s *websiteServer) builtFile(ctx context.Context, release, name string, fil
 	}
 	data, err := website.Build(ctx, name, files, version, website.TransformOptions{Minify: config.Minify}, loadWebsiteCompiler)
 	if err != nil {
+		if ctx.Err() == nil {
+			websiteBuildErrors.Add(key, err)
+		}
 		return nil, err
 	}
 	if err = s.storage.PutContext(ctx, key, bytes.NewReader(data)); err != nil {

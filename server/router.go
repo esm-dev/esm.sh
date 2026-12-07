@@ -199,7 +199,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 					return
 				}
 				// [warning] without GitHub OAuth, purge is open to everyone and limited per IP.
-				rateKey := "purge-ip:" + remoteIP(r)
+				rateKey := "purge-ip:" + rateClient(r)
 				if githubOAuthEnabled() {
 					session := requireGitHubLogin(w, r)
 					if session == nil {

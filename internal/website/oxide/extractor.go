@@ -540,6 +540,10 @@ func candidate(c *cursor) (start, end int, ok bool) {
 
 type span struct{ start, end int }
 
+// [warning] a failed candidate may scan to the end of the line, and the scan restarts at the next byte,
+// so a scan window is required to keep crafted (or minified) long lines from taking quadratic time.
+const maxCandidate = 1024
+
 func extractLine(line []byte, spans []span, candidates map[string]struct{}) []span {
 	add := func(b []byte) {
 		if utf8.Valid(b) {
@@ -556,8 +560,9 @@ func extractLine(line []byte, spans []span, candidates map[string]struct{}) []sp
 	sub := func(from, to int) {
 		for i := from; i < to; i++ {
 			if line[i] == '[' {
-				c := cursor{in: line}
-				for c.moveTo(i + 1); c.pos < to; c.pos++ {
+				c := cursor{in: line, pos: i + 1}
+				for ; c.pos < to; c.pos++ {
+					c.in = line[:min(len(line), c.pos+maxCandidate)]
 					if s, e, ok := candidate(&c); ok {
 						spans = append(spans, span{s, e})
 					}
@@ -571,6 +576,7 @@ func extractLine(line []byte, spans []span, candidates map[string]struct{}) []sp
 			continue
 		}
 		before := c.pos
+		c.in = line[:min(len(line), c.pos+maxCandidate)]
 		if s, e, ok := candidate(&c); ok {
 			spans = append(spans, span{s, e})
 			sub(before, s)

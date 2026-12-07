@@ -28,13 +28,14 @@ var (
 	githubOAuthAuthorizeURL = "https://github.com/login/oauth/authorize"
 	githubOAuthTokenURL     = "https://github.com/login/oauth/access_token"
 	githubUserAPIURL        = "https://api.github.com/user"
-	cliLogins               = expirable.NewLRU[string, *cliLogin](0, nil, 10*time.Minute)
+	cliLogins               = expirable.NewLRU[string, *cliLogin](4096, nil, 10*time.Minute)
 )
 
 type cliLogin struct {
 	secret  string
 	code    string
 	mu      sync.Mutex
+	fails   int
 	done    bool
 	session *githubSession
 }
@@ -111,7 +112,7 @@ func cliLoginToken(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.URL.Query().Get("id")
 	if id == "" {
-		if !rateAllowed("cli-login:"+remoteIP(r), 10) {
+		if !rateAllowed("cli-login:"+rateClient(r), 10) {
 			writeJSONError(w, http.StatusTooManyRequests, "too many login attempts, please try again later")
 			return
 		}
@@ -191,6 +192,15 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, sessionID string, 
 			}
 			code := strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(query.Get("user_code")))
 			if !hmac.Equal([]byte(code), []byte(attempt.code)) {
+				attempt.mu.Lock()
+				attempt.fails++
+				fails := attempt.fails
+				attempt.mu.Unlock()
+				if fails >= 5 {
+					cliLogins.Remove(sessionID)
+					writeStatus(w, http.StatusForbidden, "Too many wrong codes. Run esm.sh login again.")
+					return
+				}
 				writeStatus(w, http.StatusForbidden, "Wrong code. Go back and try again.")
 				return
 			}
@@ -222,27 +232,32 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, sessionID string, 
 			writeStatus(w, http.StatusGone, "Login expired. Run esm.sh login again.")
 			return
 		}
+	}
+	if query.Has("error") || query.Get("code") == "" {
+		if attempt != nil {
+			attempt.mu.Lock()
+			attempt.done = true
+			attempt.mu.Unlock()
+		}
+		writeStatus(w, http.StatusBadRequest, "GitHub sign-in was not completed")
+		return
+	}
+	// [warning] do not hold attempt.mu here: the CLI polls with it, and a failed exchange must leave the login open for a retry.
+	session, err := githubUserSession(query.Get("code"), redirectURI)
+	if err != nil {
+		logger.Errorf("GitHub login: %v", err)
+		writeStatus(w, http.StatusBadGateway, "Failed to sign in with GitHub. Open the login link from your terminal to try again.")
+		return
+	}
+	session.ExpiresAt = time.Now().Add(sessionTTL).Unix()
+	if attempt != nil {
 		attempt.mu.Lock()
 		defer attempt.mu.Unlock()
 		if attempt.done {
 			writeStatus(w, http.StatusConflict, "Login already completed.")
 			return
 		}
-		attempt.done = true
-	}
-	if query.Has("error") || query.Get("code") == "" {
-		writeStatus(w, http.StatusBadRequest, "GitHub sign-in was not completed")
-		return
-	}
-	session, err := githubUserSession(query.Get("code"), redirectURI)
-	if err != nil {
-		logger.Errorf("GitHub login: %v", err)
-		writeJSONError(w, http.StatusBadGateway, "failed to sign in with GitHub")
-		return
-	}
-	session.ExpiresAt = time.Now().Add(sessionTTL).Unix()
-	if attempt != nil {
-		attempt.session = session
+		attempt.session, attempt.done = session, true
 		writeStatus(w, http.StatusOK, "Signed in as "+session.Login+". You can close this page and return to the CLI.")
 		return
 	}

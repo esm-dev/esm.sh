@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -81,7 +82,15 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 	defer unlockUpload()
 	// [warning] a slow client must not hold its upload forever.
 	http.NewResponseController(w).SetReadDeadline(time.Now().Add(5 * time.Minute))
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, website.MaxArchive))
+	// [warning] spool the body to disk: only `s.uploads` archives may sit in memory at once.
+	tmp, err := os.CreateTemp("", "esm-deploy-*.tgz")
+	if err != nil {
+		writeJSONError(w, 500, "could not read website archive")
+		return
+	}
+	defer os.Remove(tmp.Name())
+	_, err = io.Copy(tmp, http.MaxBytesReader(w, r.Body, website.MaxArchive))
+	tmp.Close()
 	if err != nil {
 		if _, ok := err.(*http.MaxBytesError); ok {
 			writeJSONError(w, 413, "website archive is too large")
@@ -94,6 +103,11 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 	case s.uploads <- struct{}{}:
 		defer func() { <-s.uploads }()
 	case <-r.Context().Done():
+		return
+	}
+	data, err := os.ReadFile(tmp.Name())
+	if err != nil {
+		writeJSONError(w, 500, "could not read website archive")
 		return
 	}
 	files, err := website.ReadArchive(bytes.NewReader(data))
@@ -118,6 +132,14 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 	}
 	if err != nil {
 		writeJSONError(w, 500, "could not read website owner")
+		return
+	}
+	if err = s.db.update(func(tx *bolt.Tx) error { return addWebsiteUsage(tx, record.owner, int64(len(data))) }); err != nil {
+		if errors.Is(err, errWebsiteStorage) {
+			writeJSONError(w, 413, err.Error())
+		} else {
+			writeJSONError(w, 500, "could not publish website")
+		}
 		return
 	}
 	prefix := fmt.Sprintf("websites/%d/%s/", record.owner, id)
