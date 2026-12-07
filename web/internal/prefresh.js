@@ -2,11 +2,14 @@
 // @see https://github.com/preactjs/prefresh
 
 import "https://esm.sh/*@prefresh/core@1.5.9/es2022/core.mjs";
+import { canRefresh } from "/@hmr";
 
 const __PREFRESH__ = globalThis.__PREFRESH__;
+const components = new WeakSet();
 const __REFRESH_RUNTIME__ = {
   register: (specifier) => {
     return (type, id) => {
+      if (typeof type === "function") components.add(type);
       __PREFRESH__.register(type, specifier + " " + id);
     };
   },
@@ -22,7 +25,11 @@ const __REFRESH_RUNTIME__ = {
     };
   },
 };
-const __REFRESH__ = () => {
+const __REFRESH__ = (next, previous) => {
+  if (!canRefresh(previous, next, type => components.has(type))) {
+    location.reload();
+    return;
+  }
   const pending = [...__PREFRESH__.getPendingUpdates()];
   __PREFRESH__.flush();
 

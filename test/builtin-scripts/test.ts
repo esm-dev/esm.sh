@@ -28,12 +28,17 @@ Deno.test("builtin scripts", async (t) => {
 Deno.test("tsx transforms scripts when localStorage access is denied", async () => {
   const url = "http://localhost:8080/tsx";
   const source = await fetch(url).then((res) => res.text());
-  const code = "export const value: number = 42;";
+  const code = 'export const value: number = 42; export const load = () => import("mapped");';
   const requests: string[] = [];
+  let cacheURL = "";
   const script = await new Promise<{ type: string; textContent: string }>((resolve) => {
     runInNewContext(source.replaceAll("import.meta.url", JSON.stringify(url)), {
       document: {
-        querySelectorAll: () => [{ type: "text/ts", textContent: code, replaceWith: resolve }],
+        querySelectorAll: () => [
+          { type: "importmap", textContent: JSON.stringify({ imports: { "preact/jsx-runtime": "/jsx.js" } }) },
+          { type: "importmap", textContent: JSON.stringify({ imports: { mapped: "/mapped.js" } }) },
+          { type: "text/tsx", textContent: code, replaceWith: resolve },
+        ],
         createElement: () => ({}),
       },
       location: { hostname: "example.com" },
@@ -48,16 +53,22 @@ Deno.test("tsx transforms scripts when localStorage access is denied", async () 
         requests.push(options?.method ?? "GET");
         if (!options) {
           assert(url.pathname.startsWith("/+"));
+          cacheURL = url.href;
           return Promise.resolve(new Response(null, { status: 404 }));
         }
         assertEquals(url.pathname, "/transform");
-        assertEquals(JSON.parse(options.body as string).code, code);
+        const body = JSON.parse(options.body as string);
+        assertEquals(body.code, code);
+        assertEquals(body.jsxImportSource, "preact");
+        assert(!("importMap" in body));
         return fetch(url, options);
       },
     });
   });
   assertEquals(requests, ["GET", "POST"]);
   assertEquals(script.type, "module");
+  assertStringIncludes(script.textContent, 'import("mapped")');
+  assertEquals(await fetch(cacheURL).then((res) => res.text()), script.textContent);
   const mod = await import("data:application/javascript," + encodeURIComponent(script.textContent));
   assertEquals(mod.value, 42);
 });

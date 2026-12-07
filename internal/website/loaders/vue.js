@@ -13,13 +13,9 @@ try {
   const isDev = Deno.args[1] === "--dev";
   const filename = Deno.args[0];
   let { lang, code, map } = await transform(filename, sourceCode, { isDev, devRuntime: "/@vdr", imports: { "@vue/compiler-sfc": vueCompilerSFC } });
-  if (isDev) {
-    code = 'import.meta.hot = (await import("/@hmr")).default(import.meta.url);\n' + code;
-    if (map) {
-      map.sources = map.sources.map(source => source === filename ? filename.split("/").pop() : source);
-      map.mappings = ";" + map.mappings;
-      code += "\n//# sourceMappingURL=data:application/json;base64," + new TextEncoder().encode(JSON.stringify(map)).toBase64();
-    }
+  if (isDev && map) {
+    map.sources = map.sources.map(source => source === filename ? filename.split("/").pop() : source);
+    code += "\n//# sourceMappingURL=data:application/json;base64," + new TextEncoder().encode(JSON.stringify(map)).toBase64();
   }
   await write((lang === "ts" ? '2' : '1') + '\n' + code);
 } catch (err) {

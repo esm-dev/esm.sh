@@ -79,6 +79,7 @@ func TestWebsiteDeployment(t *testing.T) {
 	files := map[string][]byte{
 		"index.html": []byte(`<!DOCTYPE html><head><meta name="appid" content="` + site.AppID + `"><script type="importmap">{"imports":{"entry":"./main.ts","react/jsx-runtime":"https://esm.sh/react@19/jsx-runtime"}}</script></head><script type="module" src="./main.ts?x=1#ok"></script><link href="/style.css" rel="stylesheet"><script src="https://esm.sh/external.js"></script>`),
 		"main.ts":    []byte(`import "./dep.js";console.log("one" as string)`), "dep.js": []byte("export {}"),
+		"Button.tsx": []byte(`export function Button() { return <button>ok</button> }`),
 		"about.html": []byte("original page"), "404.html": []byte("missing"), "style.css": []byte(".ok{}"), "pic.png": {1, 2, 3},
 	}
 	preview := t.TempDir()
@@ -121,7 +122,17 @@ func TestWebsiteDeployment(t *testing.T) {
 		{"/main.ts?version=1", 200, "./dep.js?version=1", ccImmutable}, {"/style.css?version=1", 200, ".ok{}", ccImmutable},
 		{"/about", 200, "original page", ccWebsite}, {"/nope", 404, "missing", ccWebsite}, {"/pic.png", 200, string([]byte{1, 2, 3}), ccWebsite},
 		{"/main.ts?version=3", 404, "version not found", ccWebsite},
+		{"/@hmr?dev", 404, "missing", ccWebsite}, {"/@hmr-ws?dev", 404, "missing", ccWebsite},
 	})
+	for _, path := range []string{"/", "/Button.tsx"} {
+		withDev := call("GET", url+path+"?dev&version=1", "", nil)
+		production := call("GET", url+path+"?version=1", "", nil)
+		if withDev.Code != 200 || !bytes.Equal(withDev.Body.Bytes(), production.Body.Bytes()) ||
+			!strings.Contains(withDev.Body.String(), "https://esm.sh/react@19/jsx-runtime") ||
+			strings.Contains(withDev.Body.String(), "/@hmr") || strings.Contains(withDev.Body.String(), "sourceMappingURL") {
+			t.Errorf("expected production output for %s?dev, got %s", path, withDev.Body)
+		}
+	}
 	for _, route := range []string{"/about", "/nope", "/style.css", "/pic.png", "/dep.js"} {
 		for _, method := range []string{"GET", "HEAD"} {
 			hosted := call(method, url+route, "", nil)

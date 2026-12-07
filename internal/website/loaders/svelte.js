@@ -9,9 +9,14 @@ try {
   for await (const text of stdin.readable.pipeThrough(new TextDecoderStream())) {
     sourceCode += text;
   }
-  const { js } = compile(sourceCode, { filename: Deno.args[0], css: "injected" });
-  const map = Deno.args[1] === "--dev" ? "\n//# sourceMappingURL=" + js.map.toUrl() : "";
-  await write("1\n" + js.code + map);
+  const dev = Deno.args[1] === "--dev";
+  const options = { filename: Deno.args[0], css: "injected" };
+  if (dev) Object.assign(options, { dev: true, hmr: true });
+  const { js } = compile(sourceCode, options);
+  if (dev) {
+    js.code += "\n//# sourceMappingURL=" + js.map.toUrl();
+  }
+  await write("1\n" + js.code);
 } catch (err) {
   await write("0\n" + err.message);
 }

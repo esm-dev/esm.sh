@@ -120,13 +120,20 @@ class HotContext {
     if (this.#locked) {
       return;
     }
-    watch(this.#url.pathname, (kind) => {
+    let current = this.#url;
+    let pending = Promise.resolve();
+    watch(decodeURIComponent(this.#url.pathname), (kind) => {
       if (kind === "remove") {
         location.reload();
       } else {
-        let url = new URL(this.#url);
+        const url = new URL(this.#url);
         url.searchParams.set("t", Date.now().toString(36));
-        import(url.href).then(callback);
+        pending = pending.then(async () => {
+          const previous = await import(current.href);
+          const next = await import(url.href);
+          await callback?.(next, previous);
+          current = url;
+        }).catch(err => console.error("[HMR]", err));
       }
     });
   }
@@ -141,9 +148,9 @@ class HotContext {
     if (maybeUrl === "*") {
       watch("*", callback);
     } else if (maybeUrl) {
-      watch(new URL(maybeUrl, location).pathname, callback);
+      watch(decodeURIComponent(new URL(maybeUrl, location).pathname), callback);
     } else {
-      watch(this.#url.pathname, callback);
+      watch(decodeURIComponent(this.#url.pathname), callback);
     }
   }
 }
@@ -158,27 +165,45 @@ export default function createHotContext(url) {
   }
   ctx = new HotContext(url);
   registry.set(url.pathname, ctx);
-  watch(url.pathname, reload);
+  watch(decodeURIComponent(url.pathname), reload);
   return ctx;
 }
 
-export function watchFiles(entry, files) {
-  const hot = createHotContext(entry);
+export function canRefresh(previous, next, isComponent) {
+  const keys = Object.keys(previous);
+  return keys.length === Object.keys(next).length && keys.every(key =>
+    Object.hasOwn(next, key) && (Object.is(previous[key], next[key]) || (isComponent(previous[key]) && isComponent(next[key])))
+  );
+}
+
+function updateStyles(paths) {
+  let updated = false;
+  for (const link of document.querySelectorAll("link[rel=stylesheet]")) {
+    const url = new URL(link.href);
+    if (url.origin === location.origin && paths.includes(decodeURIComponent(url.pathname))) {
+      url.searchParams.set("t", Date.now());
+      link.href = url.href;
+      updated = true;
+    }
+  }
+  return updated;
+}
+
+export function watchFiles(entry, files, tailwind) {
+  if (!watchers.has(entry)) watch(entry, reload);
+  if (tailwind?.length) {
+    watch("*", (_, name) => {
+      if (/\.(?:[jt]sx?|mjs|vue|svelte)$/.test(name)) updateStyles(tailwind);
+    });
+  }
   for (const file of files) {
     const pathname = "/" + file;
     if (!file.endsWith(".css")) {
-      if (!watchers.has(pathname)) hot.watch(pathname, reload);
+      if (!watchers.has(pathname)) watch(pathname, reload);
       continue;
     }
-    hot.watch(pathname, () => {
-      const link = [...document.querySelectorAll("link[rel=stylesheet]")].find(el => new URL(el.href).pathname === pathname);
-      if (link) {
-        const url = new URL(link.href);
-        url.searchParams.set("t", Date.now());
-        link.href = url.href;
-      } else {
-        location.reload();
-      }
+    watch(pathname, () => {
+      if (!updateStyles([pathname])) location.reload();
     });
   }
 }

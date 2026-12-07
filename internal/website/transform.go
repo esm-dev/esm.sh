@@ -25,6 +25,7 @@ type TransformOptions struct {
 	Target          string          `json:"target"`
 	SourceMap       string          `json:"sourceMap"`
 	Minify          bool            `json:"minify"`
+	HotContext      bool            `json:"-"`
 }
 
 type TransformOutput struct {
@@ -141,6 +142,9 @@ func Transform(options TransformOptions, importMap *importmap.ImportMap, version
 				},
 			},
 		},
+	}
+	if options.HotContext {
+		opts.Banner = map[string]string{"js": `import.meta.hot = (await import("/@hmr")).default(import.meta.url);`}
 	}
 	ret := esbuild.Build(opts)
 	if len(ret.Errors) > 0 {

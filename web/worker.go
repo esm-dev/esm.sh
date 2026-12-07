@@ -28,7 +28,15 @@ func (s *Handler) loadCompiler(ctx context.Context, compiler, version, filename,
 	}
 	var script string
 	imports := map[string]string{}
+	args := []string{"run", "--no-config", "--no-lock", "--no-prompt", "--quiet", "--node-modules-dir=none"}
 	switch compiler {
+	case "react", "preact":
+		data, err := efs.ReadFile("internal/tsx.js")
+		if err != nil {
+			return "", "", err
+		}
+		script = string(data)
+		args = append(args, "--unstable-raw-imports", "--min-dep-age=0")
 	case "svelte":
 		script = website.SvelteLoader
 		imports["svelte/compiler"] = "npm:svelte@" + version + "/compiler"
@@ -54,10 +62,10 @@ func (s *Handler) loadCompiler(ctx context.Context, compiler, version, filename,
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	module := "data:text/javascript;base64," + base64.StdEncoding.EncodeToString([]byte(script))
-	cmd := exec.CommandContext(ctx, binary, "run", "--no-config", "--no-lock", "--no-prompt", "--quiet", "--node-modules-dir=none",
-		"--import-map=data:application/json;base64,"+base64.StdEncoding.EncodeToString(im), module, filename)
+	args = append(args, "--import-map=data:application/json;base64,"+base64.StdEncoding.EncodeToString(im), module, filename)
+	cmd := exec.CommandContext(ctx, binary, args...)
 	if s.config.Dev {
-		cmd.Args = append(cmd.Args, "--dev")
+		cmd.Args = append(cmd.Args, "--dev", compiler)
 	}
 	cmd.Stdin = strings.NewReader(code)
 	cmd.Env = append(os.Environ(), "DENO_NO_UPDATE_CHECK=1", "DENO_NO_PACKAGE_JSON=1")

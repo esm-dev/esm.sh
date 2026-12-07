@@ -85,3 +85,28 @@ func TestCompilerUsesPinnedDeno(t *testing.T) {
 		t.Fatalf("got lang=%q code=%q err=%v", lang, code, err)
 	}
 }
+
+func TestFrameworkDevImports(t *testing.T) {
+	for _, pkg := range []string{"react", "preact", "vue", "svelte"} {
+		t.Run(pkg, func(t *testing.T) {
+			page, err := os.ReadFile("../cli/templates/" + pkg + "/index.html")
+			if err != nil {
+				t.Fatal(err)
+			}
+			html, refresh := devHTML(page)
+			if !strings.Contains(string(html), "/es2022/"+pkg+".development.mjs") {
+				t.Fatal("missing development runtime")
+			}
+			switch pkg {
+			case "react", "preact":
+				if refresh != pkg || !strings.Contains(string(html), "/jsx-dev-runtime.development.mjs") {
+					t.Fatal("missing refresh or development JSX runtime")
+				}
+			case "svelte":
+				if !strings.Contains(string(html), "target=es2022/") {
+					t.Fatal("Svelte submodules must use the same target as the runtime")
+				}
+			}
+		})
+	}
+}
