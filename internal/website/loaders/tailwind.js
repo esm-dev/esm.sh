@@ -1,3 +1,6 @@
+import { Buffer } from "node:buffer";
+import { readFileSync } from "node:fs";
+import { argv } from "node:process";
 import { compile } from "tailwindcss";
 import index from "tailwindcss/index.css" with { type: "text" };
 import theme from "tailwindcss/theme.css" with { type: "text" };
@@ -5,9 +8,9 @@ import preflight from "tailwindcss/preflight.css" with { type: "text" };
 import utilities from "tailwindcss/utilities.css" with { type: "text" };
 
 try {
- const { styles, candidates } = await new Response(Deno.stdin.readable).json();
- const filename = Deno.args[0];
- const isDev = Deno.args[1] === "--dev";
+ const { styles, candidates } = JSON.parse(readFileSync(0, "utf8"));
+ const [filename, mode] = argv.slice(2);
+ const isDev = mode === "--dev";
  const builtin = {index, theme, preflight, utilities};
  const base = (file) => file.slice(0, file.lastIndexOf("/") + 1);
  const compiler = await compile(styles[filename], {
@@ -28,7 +31,7 @@ try {
  });
  let css = compiler.build(candidates);
  if (isDev) {
-   const { GenMapping, addSegment, setSourceContent, toEncodedMap } = await import(import.meta.resolve("@jridgewell/gen-mapping"));
+   const { GenMapping, addSegment, setSourceContent, toEncodedMap } = await import("@jridgewell/gen-mapping");
    const { sources, mappings } = compiler.buildSourceMap();
    const map = new GenMapping();
    for (const source of sources) setSourceContent(map, source.url, source.content);
@@ -36,7 +39,7 @@ try {
      if (src) addSegment(map, dest.line - 1, dest.column - 1, src.source.url, src.line - 1, src.column - 1);
      else addSegment(map, dest.line - 1, dest.column - 1);
    }
-   css += "\n/*# sourceMappingURL=data:application/json;base64," + new TextEncoder().encode(JSON.stringify(toEncodedMap(map))).toBase64() + " */";
+   css += "\n/*# sourceMappingURL=data:application/json;base64," + Buffer.from(JSON.stringify(toEncodedMap(map))).toString("base64") + " */";
  }
  console.log("1\n" + css);
 } catch (e) {

@@ -50,6 +50,10 @@ Options:
   --help, -h            Display this help message
 ```
 
+### Serve a website locally
+
+`esm.sh serve` uses Bun if available, then Node.js. If neither is on `PATH`, the CLI downloads Node.js into the user cache when a compiler first needs it.
+
 ### Name a website
 
 On the first deploy, run `esm.sh deploy --name=docs` to use `<github-username>-docs`. Omit `--name` to generate a name from two different words. Run `esm.sh deploy` again to update the same website.

@@ -18,6 +18,8 @@ const serveHelpMessage = `Serve a no-build website on localhost
 
 Usage: esm.sh serve [options] [directory]
 
+Compilers use system Bun or Node.js. If neither is installed, the CLI downloads Node.js.
+
 Examples:
   esm.sh serve
   esm.sh serve ./blog --port 8080

@@ -84,7 +84,7 @@ func loadWebsiteCompiler(ctx context.Context, compiler, version, filename, code 
 				return err
 			}
 			wd := path.Join(npmrc.StoreDir(), "tailwindcss@"+version)
-			return buildLoader(wd, website.TailwindLoader, loader)
+			return buildLoader(wd, website.TailwindLoader, loader, "@jridgewell/gen-mapping")
 		})
 		if err != nil {
 			return "", "", err

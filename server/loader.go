@@ -70,7 +70,7 @@ func runLoaderContext(ctx context.Context, loaderJsPath string, filename string,
 	return &LoaderOutput{Lang: lang, Code: string(output[2:])}, nil
 }
 
-func buildLoader(wd, loaderJs, outfile string) (err error) {
+func buildLoader(wd, loaderJs, outfile string, external ...string) (err error) {
 	ret := esbuild.Build(esbuild.BuildOptions{
 		Outfile:           outfile,
 		Stdin:             &esbuild.StdinOptions{Contents: loaderJs, ResolveDir: wd},
@@ -82,6 +82,7 @@ func buildLoader(wd, loaderJs, outfile string) (err error) {
 		MinifyWhitespace:  true,
 		MinifyIdentifiers: true,
 		PreserveSymlinks:  true,
+		External:          external,
 		Plugins: []esbuild.Plugin{{
 			Name: "resolver",
 			Setup: func(build esbuild.PluginBuild) {

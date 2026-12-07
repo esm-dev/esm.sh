@@ -3,78 +3,151 @@ package web
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
-	"github.com/esm-dev/esm.sh/internal/deno"
+	"github.com/esm-dev/esm.sh/internal/nodejs"
 	"github.com/esm-dev/esm.sh/internal/website"
+	esbuild "github.com/ije/esbuild-internal/api"
+	"golang.org/x/sync/singleflight"
 )
 
+var compilers singleflight.Group
+
 func (s *Handler) loadCompiler(ctx context.Context, compiler, version, filename, code string) (string, string, error) {
+	var script string
+	deps := map[string]string{}
+	switch compiler {
+	case "react", "preact":
+		script = tsxLoader
+		deps["@esm.sh/tsx"] = "1.5.4"
+	case "svelte":
+		script = website.SvelteLoader
+		deps["svelte"] = version
+	case "vue":
+		script = website.VueLoader
+		deps["@vue/compiler-sfc"] = version
+		deps["@esm.sh/vue-compiler"] = "1.0.1"
+	case "tailwindcss":
+		script = website.TailwindLoader
+		deps["@jridgewell/gen-mapping"] = "0.3.13"
+		deps["tailwindcss"] = version
+	default:
+		return "", "", fmt.Errorf("unknown compiler %q", compiler)
+	}
+
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		return "", "", err
 	}
-	binary := deno.Path(filepath.Join(dir, "esm.sh"))
-	if err := deno.Ensure(binary); err != nil {
-		return "", "", err
-	}
-	var script string
-	imports := map[string]string{}
-	args := []string{"run", "--no-config", "--no-lock", "--no-prompt", "--quiet", "--node-modules-dir=none"}
-	switch compiler {
-	case "react", "preact":
-		data, err := efs.ReadFile("internal/tsx.js")
+	cache := filepath.Join(dir, "esm.sh")
+	setup, stop := context.WithTimeout(ctx, 5*time.Minute)
+	defer stop()
+	binary, err := exec.LookPath("bun")
+	bun := err == nil
+	if !bun {
+		binary, err = exec.LookPath("node")
 		if err != nil {
-			return "", "", err
+			binary, err = nodejs.Install(setup, cache)
+			if err != nil {
+				return "", "", err
+			}
 		}
-		script = string(data)
-		args = append(args, "--unstable-raw-imports", "--min-dep-age=0")
-	case "svelte":
-		script = website.SvelteLoader
-		imports["svelte/compiler"] = "npm:svelte@" + version + "/compiler"
-	case "vue":
-		script = website.VueLoader
-		imports["@vue/compiler-sfc"] = "npm:@vue/compiler-sfc@" + version + "/dist/compiler-sfc.esm-browser.js"
-		imports["@esm.sh/vue-compiler"] = "npm:@esm.sh/vue-compiler@1.0.1"
-	case "tailwindcss":
-		script = website.TailwindLoader
-		if s.config.Dev {
-			imports["@jridgewell/gen-mapping"] = "npm:@jridgewell/gen-mapping@0.3.13"
-		}
-		for _, subpath := range []string{"", "/index.css", "/theme.css", "/preflight.css", "/utilities.css"} {
-			imports["tailwindcss"+subpath] = "npm:tailwindcss@" + version + subpath
-		}
-	default:
-		return "", "", fmt.Errorf("unknown compiler %q", compiler)
 	}
-	im, err := json.Marshal(map[string]any{"imports": imports})
+
+	manifest, _ := json.Marshal(map[string]any{"private": true, "dependencies": deps})
+	key := sha256.Sum256(append(manifest, script...))
+	dir = filepath.Join(cache, "compilers")
+	module := filepath.Join(dir, fmt.Sprintf("%x.mjs", key[:16]))
+	_, err, _ = compilers.Do(module, func() (any, error) {
+		if _, err := os.Stat(module); err == nil {
+			return nil, nil
+		}
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			return nil, err
+		}
+		stage, err := os.MkdirTemp(dir, ".build-*")
+		if err != nil {
+			return nil, err
+		}
+		defer os.RemoveAll(stage)
+		if err := os.WriteFile(filepath.Join(stage, "package.json"), manifest, 0644); err != nil {
+			return nil, err
+		}
+		var install *exec.Cmd
+		if bun {
+			install = exec.CommandContext(setup, binary, "install", "--ignore-scripts")
+		} else {
+			npm, err := exec.LookPath("npm")
+			if err == nil && runtime.GOOS == "windows" {
+				npm = filepath.Join(filepath.Dir(npm), "node_modules/npm/bin/npm-cli.js")
+				_, err = os.Stat(npm)
+			}
+			if err != nil {
+				npm, err = nodejs.InstallNPM(setup, cache)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if filepath.Ext(npm) == ".js" {
+				install = exec.CommandContext(setup, binary, npm)
+			} else {
+				install = exec.CommandContext(setup, npm)
+			}
+			install.Args = append(install.Args, "install", "--ignore-scripts", "--no-audit", "--no-fund")
+			install.Env = append(os.Environ(), "PATH="+filepath.Dir(binary)+string(os.PathListSeparator)+os.Getenv("PATH"))
+		}
+		install.Dir = stage
+		if out, err := install.CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("install %s compiler: %w\n%s", compiler, err, out)
+		}
+		result := esbuild.Build(esbuild.BuildOptions{
+			Stdin:    &esbuild.StdinOptions{Contents: script, ResolveDir: stage},
+			Format:   esbuild.FormatESModule,
+			Platform: esbuild.PlatformBrowser,
+			Target:   esbuild.ES2022,
+			Bundle:   true,
+			External: []string{"node:*"},
+		})
+		if len(result.Errors) > 0 {
+			return nil, errors.New(result.Errors[0].Text)
+		}
+		temp := filepath.Join(stage, "compiler.mjs")
+		if err := os.WriteFile(temp, result.OutputFiles[0].Contents, 0644); err != nil {
+			return nil, err
+		}
+		if err := os.Rename(temp, module); err != nil {
+			if _, statErr := os.Stat(module); statErr != nil {
+				return nil, err
+			}
+		}
+		return nil, nil
+	})
 	if err != nil {
 		return "", "", err
 	}
+
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	module := "data:text/javascript;base64," + base64.StdEncoding.EncodeToString([]byte(script))
-	args = append(args, "--import-map=data:application/json;base64,"+base64.StdEncoding.EncodeToString(im), module, filename)
-	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd := exec.CommandContext(ctx, binary, module, filename)
+	cmd.Dir = dir
 	if s.config.Dev {
 		cmd.Args = append(cmd.Args, "--dev", compiler)
 	}
 	cmd.Stdin = strings.NewReader(code)
-	cmd.Env = append(os.Environ(), "DENO_NO_UPDATE_CHECK=1", "DENO_NO_PACKAGE_JSON=1")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		message := strings.ReplaceAll(strings.TrimSpace(stderr.String()), module, compiler+".js")
-		return "", "", fmt.Errorf("%s compiler: %w %s", compiler, err, message)
+		return "", "", fmt.Errorf("%s compiler: %w %s", compiler, err, strings.TrimSpace(stderr.String()))
 	}
 	flag, text, ok := bytes.Cut(out, []byte{'\n'})
 	if !ok {

@@ -7,8 +7,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/esm-dev/esm.sh/internal/deno"
 )
 
 func TestLocalWebsite(t *testing.T) {
@@ -61,32 +59,36 @@ func TestLocalWebsite(t *testing.T) {
 	check("GET", "/app.ts", 200, "//# sourceMappingURL=data:application/json;base64,")
 }
 
-func TestCompilerUsesPinnedDeno(t *testing.T) {
+func TestCompilerUsesSystemRuntime(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses shell fixtures")
 	}
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CACHE_HOME", home)
-	t.Setenv("PATH", home)
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	binary := deno.Path(filepath.Join(cache, "esm.sh"))
-	if err := os.MkdirAll(filepath.Dir(binary), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, "deno"), []byte("#!/bin/sh\necho 1.0.0\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	script := "#!/bin/sh\nif [ \"$1\" = eval ]; then echo " + deno.Version + "; else printf '1\\npinned'; fi\n"
-	if err := os.WriteFile(binary, []byte(script), 0755); err != nil {
-		t.Fatal(err)
-	}
-	lang, code, err := NewHandler(Config{}).loadCompiler(t.Context(), "svelte", "5", "app.svelte", "")
-	if err != nil || lang != "js" || code != "pinned" {
-		t.Fatalf("got lang=%q code=%q err=%v", lang, code, err)
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	t.Setenv("PATH", dir)
+	const script = `#!/bin/sh
+if [ "$1" = install ]; then
+  /bin/mkdir -p node_modules/svelte
+  echo 'export function compile() {}' > node_modules/svelte/compiler.js
+  exit
+fi
+[ -s "$1" ] && [ "$2" = app.svelte ] && [ "$3" = --dev ] || exit 1
+read -r source
+printf '1\n%s:%s' "${0##*/}" "$source"
+`
+	s := NewHandler(Config{Dev: true})
+	for _, name := range []string{"npm", "node", "bun"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if name == "npm" {
+			continue
+		}
+		lang, code, err := s.loadCompiler(t.Context(), "svelte", "5.25.0", "app.svelte", "hello")
+		if err != nil || lang != "js" || code != name+":hello" {
+			t.Fatalf("got lang=%q code=%q err=%v", lang, code, err)
+		}
 	}
 }
 
