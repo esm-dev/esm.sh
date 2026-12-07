@@ -149,9 +149,9 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 func (s *websiteServer) serve(w http.ResponseWriter, r *http.Request, id string) {
 	query := r.URL.Query()
 	requested := 0
-	if query.Has("version") {
+	if query.Has("rev") {
 		var err error
-		requested, err = strconv.Atoi(query.Get("version"))
+		requested, err = strconv.Atoi(query.Get("rev"))
 		if err != nil || requested < 1 {
 			writeStatus(w, 400, "invalid version")
 			return

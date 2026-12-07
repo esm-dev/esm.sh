@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"flag"
 	"io"
@@ -14,6 +15,19 @@ import (
 
 	"github.com/esm-dev/esm.sh/internal/website"
 )
+
+func TestBufferedMenuKeys(t *testing.T) {
+	input := bufio.NewReader(strings.NewReader("\x1b[B\n\x1bOA\rp\x1b"))
+	if _, err := input.Peek(1); err != nil {
+		t.Fatal(err)
+	}
+	raw := termRaw{input: input}
+	for _, want := range []byte{'B', '\r', 'A', '\r', 'p', 27} {
+		if got := raw.Next(); got != want {
+			t.Fatalf("got key %q, want %q", got, want)
+		}
+	}
+}
 
 func TestCommandExitStatus(t *testing.T) {
 	if os.Getenv("ESM_CLI_COMMAND_TEST") == "1" {
@@ -150,8 +164,8 @@ func TestInitTemplates(t *testing.T) {
 						greetingFile = "app/App." + framework
 						if lang == "js" {
 							w := httptest.NewRecorder()
-							website.ServeFiles(w, httptest.NewRequest("GET", "/?version=1", nil), map[string][]byte{"index.html": index}, 1, true, "", nil)
-							if !strings.Contains(w.Body.String(), `"./app/App.`+framework+`?version=1"`) {
+							website.ServeFiles(w, httptest.NewRequest("GET", "/?rev=1", nil), map[string][]byte{"index.html": index}, 1, true, "", nil)
+							if !strings.Contains(w.Body.String(), `"./app/App.`+framework+`?rev=1"`) {
 								t.Errorf("saved website does not pin its %s component", framework)
 							}
 						}

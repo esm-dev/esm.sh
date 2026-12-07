@@ -46,7 +46,7 @@ func VersionURL(raw string, version int) string {
 		return raw
 	}
 	q := u.Query()
-	q.Set("version", strconv.Itoa(version))
+	q.Set("rev", strconv.Itoa(version))
 	u.RawQuery = q.Encode()
 	return u.String()
 }

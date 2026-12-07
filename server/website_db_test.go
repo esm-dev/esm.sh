@@ -202,8 +202,8 @@ func TestWebsiteDBMigrationAndRouting(t *testing.T) {
 		id, path      string
 		status, reads int
 	}{
-		{"unknown-abc123", "/", 404, 0}, {id, "/?version=1", 404, 0}, {id, "/?version=3", 404, 0},
-		{id, "/", 200, 1}, {id, "/", 200, 1}, {id, "/?version=2", 200, 1},
+		{"unknown-abc123", "/", 404, 0}, {id, "/?rev=1", 404, 0}, {id, "/?rev=3", 404, 0},
+		{id, "/", 200, 1}, {id, "/", 200, 1}, {id, "/?rev=2", 200, 1},
 	} {
 		req := httptest.NewRequest("GET", "http://"+tc.id+"."+config.WebsiteHost+tc.path, nil)
 		res := httptest.NewRecorder()

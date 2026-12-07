@@ -50,7 +50,7 @@ func TestWebsiteDeployment(t *testing.T) {
 		t.Fatal(res.Code)
 	}
 	for _, origin := range []string{"http://esm.sh", "http://local", "http://esm.local", "http://my-box.local"} {
-		for _, path := range []string{"/react?version=1", "/status.json?version=bad", "/purge?version=1"} {
+		for _, path := range []string{"/react?rev=1", "/status.json?rev=bad", "/purge?rev=1"} {
 			if res := call("GET", origin+path, "", nil); res.Code != 200 || res.Body.String() != path {
 				t.Fatal(origin+path, res.Code, res.Body)
 			}
@@ -102,6 +102,9 @@ func TestWebsiteDeployment(t *testing.T) {
 	if res := publish(42); res.Code != 201 || !strings.Contains(res.Body.String(), `"version":1`) {
 		t.Fatal(res.Body.String())
 	}
+	if err := store.Put("website-builds/42/"+site.AppID+"/1/main.ts", strings.NewReader(`import "./dep.js?version=1"`)); err != nil {
+		t.Fatal(err)
+	}
 	type route struct {
 		path            string
 		status          int
@@ -117,16 +120,16 @@ func TestWebsiteDeployment(t *testing.T) {
 		}
 	}
 	checkRoutes([]route{
-		{"/", 200, "version=1&amp;x=1#ok", ccWebsite}, {"/", 200, `src="https://esm.sh/external.js"`, ccWebsite},
-		{"/", 200, `"entry":"./main.ts?version=1"`, ccWebsite},
-		{"/main.ts?version=1", 200, "./dep.js?version=1", ccImmutable}, {"/style.css?version=1", 200, ".ok{}", ccImmutable},
+		{"/", 200, "rev=1&amp;x=1#ok", ccWebsite}, {"/", 200, `src="https://esm.sh/external.js"`, ccWebsite},
+		{"/", 200, `"entry":"./main.ts?rev=1"`, ccWebsite},
+		{"/main.ts?rev=1", 200, "./dep.js?rev=1", ccImmutable}, {"/style.css?rev=1", 200, ".ok{}", ccImmutable},
 		{"/about", 200, "original page", ccWebsite}, {"/nope", 404, "missing", ccWebsite}, {"/pic.png", 200, string([]byte{1, 2, 3}), ccWebsite},
-		{"/main.ts?version=3", 404, "version not found", ccWebsite},
+		{"/main.ts?rev=3", 404, "version not found", ccWebsite},
 		{"/@hmr?dev", 404, "missing", ccWebsite}, {"/@hmr-ws?dev", 404, "missing", ccWebsite},
 	})
 	for _, path := range []string{"/", "/Button.tsx"} {
-		withDev := call("GET", url+path+"?dev&version=1", "", nil)
-		production := call("GET", url+path+"?version=1", "", nil)
+		withDev := call("GET", url+path+"?dev&rev=1", "", nil)
+		production := call("GET", url+path+"?rev=1", "", nil)
 		if withDev.Code != 200 || !bytes.Equal(withDev.Body.Bytes(), production.Body.Bytes()) ||
 			!strings.Contains(withDev.Body.String(), "https://esm.sh/react@19/jsx-runtime") ||
 			strings.Contains(withDev.Body.String(), "/@hmr") || strings.Contains(withDev.Body.String(), "sourceMappingURL") {
@@ -137,7 +140,7 @@ func TestWebsiteDeployment(t *testing.T) {
 		for _, method := range []string{"GET", "HEAD"} {
 			hosted := call(method, url+route, "", nil)
 			preview := httptest.NewRecorder()
-			local.ServeHTTP(preview, httptest.NewRequest(method, route+"?version=ignored", nil))
+			local.ServeHTTP(preview, httptest.NewRequest(method, route+"?rev=ignored", nil))
 			if preview.Code != hosted.Code || !bytes.Equal(preview.Body.Bytes(), hosted.Body.Bytes()) {
 				t.Errorf("%s %s: local response differs from deployment", method, route)
 			}
@@ -163,13 +166,13 @@ func TestWebsiteDeployment(t *testing.T) {
 	if res := publish(42); res.Code != 201 || !strings.Contains(res.Body.String(), `"version":2`) {
 		t.Fatal(res.Body.String())
 	}
-	if res := call("GET", url+"/main.ts?version=1", "", nil); !strings.Contains(res.Body.String(), "one") {
+	if res := call("GET", url+"/main.ts?rev=1", "", nil); !strings.Contains(res.Body.String(), "one") {
 		t.Fatal(res.Body.String())
 	}
 	if res := call("GET", url+"/main.ts", "", nil); !strings.Contains(res.Body.String(), "two") {
 		t.Fatal(res.Body.String())
 	}
-	if res := call("GET", url+"/app/route", "", nil); res.Code != 200 || !strings.Contains(res.Body.String(), "version=2") || !strings.Contains(res.Body.String(), `<base href="/">`) {
+	if res := call("GET", url+"/app/route", "", nil); res.Code != 200 || !strings.Contains(res.Body.String(), "rev=2") || !strings.Contains(res.Body.String(), `<base href="/">`) {
 		t.Fatal(res.Body.String())
 	}
 	if _, err := store.Stat("websites/42/" + site.AppID + "/2.tgz"); err != nil {
@@ -216,18 +219,19 @@ func TestWebsiteDeployment(t *testing.T) {
 	defer restored.close()
 	router = websiteRouter(store, restored, logger, next)
 	checkRoutes([]route{
-		{"/?version=1", 200, "version=1&amp;x=1#ok", ccImmutable},
-		{"/?version=2", 200, "New home", ccImmutable},
-		{"/", 200, "version=8&amp;x=1#ok", ccWebsite},
-		{"/about?version=1", 200, "original page", ccImmutable},
+		{"/?rev=1", 200, "rev=1&amp;x=1#ok", ccImmutable},
+		{"/?rev=2", 200, "New home", ccImmutable},
+		{"/", 200, "rev=8&amp;x=1#ok", ccWebsite},
+		{"/about?rev=1", 200, "original page", ccImmutable},
+		{"/about?version=1", 200, "New about page", ccWebsite},
 		{"/about", 200, "New about page", ccWebsite},
-		{"/main.ts?version=1", 200, "one", ccImmutable},
-		{"/style.css?version=1", 200, ".ok{}", ccImmutable},
-		{"/pic.png?version=1", 200, string([]byte{1, 2, 3}), ccImmutable},
-		{"/missing?version=1", 404, "missing", ccWebsite},
-		{"/missing?version=2", 200, "New home", ccImmutable},
-		{"/?version=7", 404, "version not found", ccWebsite},
-		{"/?version=bad", 400, "invalid version", ccWebsite},
+		{"/main.ts?rev=1", 200, "one", ccImmutable},
+		{"/style.css?rev=1", 200, ".ok{}", ccImmutable},
+		{"/pic.png?rev=1", 200, string([]byte{1, 2, 3}), ccImmutable},
+		{"/missing?rev=1", 404, "missing", ccWebsite},
+		{"/missing?rev=2", 200, "New home", ccImmutable},
+		{"/?rev=7", 404, "version not found", ccWebsite},
+		{"/?rev=bad", 400, "invalid version", ccWebsite},
 	})
 }
 
@@ -263,7 +267,7 @@ func TestWebsiteCompilers(t *testing.T) {
 				t.Fatal(err)
 			}
 			preview := httptest.NewRecorder()
-			local.ServeHTTP(preview, httptest.NewRequest(http.MethodGet, "/"+name+"?version=99", nil))
+			local.ServeHTTP(preview, httptest.NewRequest(http.MethodGet, "/"+name+"?rev=99", nil))
 			if preview.Code != 200 || !bytes.Equal(preview.Body.Bytes(), data) {
 				t.Errorf("local and hosted %s output differ: local %d\n%s\nhosted\n%s", name, preview.Code, preview.Body, data)
 			}

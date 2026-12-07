@@ -23,6 +23,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 	dir := t.TempDir()
 	site := filepath.Join(dir, "myapp")
 	var version, reservations, polls atomic.Int32
+	var uploadSize atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/auth/cli" {
 			if r.Method != http.MethodPost {
@@ -70,6 +71,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 				io.WriteString(w, `{"appId":"maple-abc012"}`)
 				return
 			}
+			uploadSize.Store(r.ContentLength)
 			files, err := website.ReadArchive(r.Body)
 			if err != nil || files["index.html"] == nil || files["app/main.js"] == nil || files[".private.json"] != nil {
 				t.Error("unexpected archive", err)
@@ -133,8 +135,11 @@ func TestLoginDeployAndPurge(t *testing.T) {
 		if command == "whoami" && string(output) != "test-user\n" {
 			t.Fatal("expected only the GitHub username on stdout")
 		}
-		if command == "deploy" && !bytes.Contains(output, []byte(fmt.Sprintf("version %d", version.Load()))) {
-			t.Fatal(string(output))
+		if command == "deploy" {
+			want := fmt.Sprintf("Deployed website to https://maple-abc012.example/, version %d, uploaded %s\n", version.Load(), formatUploadSize(int(uploadSize.Load())))
+			if string(output) != want {
+				t.Fatalf("got %q, want %q", output, want)
+			}
 		}
 	}
 	if reservations.Load() != 1 || version.Load() != 2 {
@@ -144,6 +149,20 @@ func TestLoginDeployAndPurge(t *testing.T) {
 	cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "HOME="+dir, "USERPROFILE="+dir, "ESM_SH_ORIGIN=http://cdn.example")
 	if output, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(output, []byte("require HTTPS")) {
 		t.Fatalf("expected the HTTP override to be refused before sending a token: %s", output)
+	}
+}
+
+func TestFormatUploadSize(t *testing.T) {
+	for size, want := range map[int]string{
+		999:       "999 B",
+		1_000:     "1.00 KB",
+		1_842:     "1.84 KB",
+		1_000_000: "1.00 MB",
+		1_250_000: "1.25 MB",
+	} {
+		if got := formatUploadSize(size); got != want {
+			t.Errorf("formatUploadSize(%d) = %q, want %q", size, got, want)
+		}
 	}
 }
 

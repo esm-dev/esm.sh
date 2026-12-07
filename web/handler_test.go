@@ -35,8 +35,8 @@ func TestLocalWebsite(t *testing.T) {
 	}
 	check("GET", "/", 200, "<h1>home</h1>")
 	check("GET", "/about", 200, "About")
-	check("GET", "/app.ts?version=1", 200, "42")
-	check("GET", "/app.ts?version=invalid", 200, "42")
+	check("GET", "/app.ts?rev=1", 200, "42")
+	check("GET", "/app.ts?rev=invalid", 200, "42")
 	check("HEAD", "/app.ts", 200, "")
 	check("GET", "/style.css", 200, ".foo{}")
 	check("POST", "/", 405, "method not allowed")
@@ -50,7 +50,7 @@ func TestLocalWebsite(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "app.ts"), []byte("export const value: number = 123"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	check("GET", "/app.ts?version=1", 200, "123")
+	check("GET", "/app.ts?rev=1", 200, "123")
 	s = NewHandler(Config{AppDir: dir, Dev: true})
 	check("GET", "/", 200, `from "/@hmr"`)
 	check("GET", "/@hmr", 200, "function watchFiles")

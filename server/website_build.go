@@ -19,7 +19,7 @@ func (s *websiteServer) builtFile(ctx context.Context, release, name string, fil
 	if !website.NeedsBuild(name, source) {
 		return source, nil
 	}
-	key := "website-builds/" + strings.TrimPrefix(release, "websites/") + "/" + name
+	key := "website-builds/v2/" + strings.TrimPrefix(release, "websites/") + "/" + name
 	unlock, err := s.locks.LockContext(ctx, key)
 	if err != nil {
 		return nil, err

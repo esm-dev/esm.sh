@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"bytes"
 	"embed"
 	"errors"
@@ -65,10 +64,10 @@ func initCommand(args []string, out io.Writer) error {
 		name, args = flags.Arg(0), flags.Args()[1:]
 		hasName = true
 	}
-	frameworks := []string{"vanilla", "react", "preact", "vue", "svelte"}
+	frameworks := []string{"Vanilla", "React", "Preact", "Vue", "Svelte"}
 	styles := []string{"vanilla", "tailwindcss"}
-	if !slices.Contains(frameworks, *framework) {
-		return fmt.Errorf("unknown template %q (choose %s)", *framework, strings.Join(frameworks, ", "))
+	if !slices.ContainsFunc(frameworks, func(label string) bool { return strings.ToLower(label) == *framework }) {
+		return fmt.Errorf("unknown template %q (choose %s)", *framework, strings.ToLower(strings.Join(frameworks, ", ")))
 	}
 	if *style == "tailwind" {
 		*style = "tailwindcss"
@@ -79,14 +78,17 @@ func initCommand(args []string, out io.Writer) error {
 	raw := newTermRaw()
 	interactive := raw.isTTY() && out == os.Stdout && terminal.IsTerminal(int(os.Stdout.Fd()))
 	if interactive && !hasName {
-		fmt.Fprintf(out, "App name (%s): ", name)
-		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		fmt.Fprintf(out, "%sProject name: %s ", term.Cyan("? "), term.Dim("("+name+")"))
+		line, err := raw.input.ReadString('\n')
 		if err != nil {
 			return err
 		}
 		if input := strings.TrimRight(line, "\r\n"); input != "" {
 			name = input
 		}
+		term.MoveCursorUp(1)
+		term.ClearLine()
+		fmt.Fprintln(out, term.Green("✔ ")+"Project name:", term.Dim(name))
 	}
 	if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." || strings.HasPrefix(name, "-") {
 		return fmt.Errorf("expected an app name, got %q", name)
@@ -100,13 +102,13 @@ func initCommand(args []string, out io.Writer) error {
 		set := map[string]bool{}
 		flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 		if !set["template"] {
-			*framework = term.Select(raw, "Select a framework:", frameworks)
+			*framework = strings.ToLower(term.Select(raw, "Select a framework:", frameworks))
 		}
-		if !set["style"] {
-			*style = term.Select(raw, "Select a style:", styles)
+		if !set["style"] && term.Select(raw, "Select a CSS framework:", []string{"Vanilla", "Tailwind"}) == "Tailwind" {
+			*style = "tailwindcss"
 		}
 		if !set["typescript"] {
-			*typescript = term.Select(raw, "Select a language:", []string{"JavaScript", "TypeScript"}) == "TypeScript"
+			*typescript = term.Select(raw, "Select a variant:", []string{"JavaScript", "TypeScript"}) == "TypeScript"
 		}
 	}
 
@@ -154,6 +156,15 @@ func initCommand(args []string, out io.Writer) error {
 	if err := os.Rename(project, name); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "Created", filepath.Join(name, "index.html"))
+	if interactive {
+		cmd := "esm.sh"
+		if strings.Contains(filepath.ToSlash(os.Args[0]), "/node_modules/") {
+			cmd = "npx esm.sh"
+		}
+		fmt.Fprintln(out, "\n"+term.Green("✔ ")+"Project created.")
+		fmt.Fprintf(out, "\nFrom %s, run\n\n  %s serve --dev\n", term.Bold(name), cmd)
+	} else {
+		fmt.Fprintln(out, "Created", filepath.Join(name, "index.html"))
+	}
 	return nil
 }

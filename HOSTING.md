@@ -74,7 +74,7 @@ Point wildcard DNS for `*.<websiteHost>` at the server and terminate TLS for tha
 
 The server keeps website owners, account quotas, and every published deployment version in `<workDir>/websites.db`. It backs up this database to the storage key `websites.db` one second after the last creation or deployment. On startup it uses the local database if present, or restores the backup. Website requests look up the app locally and fetch its versioned archive on a cache miss.
 
-On a website host, `/?version=1` serves the first release and `/about?version=1` serves its About page. Omit `version` to follow the latest deployment.
+On a website host, `/?rev=1` serves the first release and `/about?rev=1` serves its About page. Omit `rev` to follow the latest deployment.
 
 For local development, set `ESM_SH_ORIGIN=http://localhost:8080` in the CLI environment. The default `websiteHost` is `localhost`, so browsers open `http://<appid>.localhost:8080/` without DNS setup. Only hosts whose subdomain is an app ID are served as websites; other hosts reach the CDN.
 

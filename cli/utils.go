@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"crypto/rand"
 	"flag"
 	"fmt"
@@ -13,35 +14,40 @@ import (
 
 // termRaw implements term.Raw.
 type termRaw struct {
-	fd int
+	fd    int
+	input *bufio.Reader
 }
 
 func newTermRaw() *termRaw {
 	return &termRaw{
-		fd: int(os.Stdin.Fd()),
+		fd:    int(os.Stdin.Fd()),
+		input: bufio.NewReader(os.Stdin),
 	}
 }
 
 func (t *termRaw) Next() byte {
-	oldState, err := term.MakeRaw(t.fd)
+	if t.input.Buffered() == 0 {
+		oldState, err := term.MakeRaw(t.fd)
+		if err != nil {
+			panic(err)
+		}
+		defer term.Restore(t.fd, oldState)
+	}
+	key, err := t.input.ReadByte()
 	if err != nil {
 		panic(err)
 	}
-	defer term.Restore(t.fd, oldState)
-
-	buf := make([]byte, 3)
-	n, err := os.Stdin.Read(buf)
-	if err != nil {
-		panic(err)
+	if key == '\x1b' && t.input.Buffered() >= 2 {
+		seq, _ := t.input.Peek(2)
+		if seq[0] == '[' || seq[0] == 'O' {
+			key = seq[1]
+			t.input.Discard(2)
+		}
 	}
-
-	// The third byte is the key specific value we are looking for.
-	// See: https://en.wikipedia.org/wiki/ANSI_escape_code
-	if n == 3 {
-		return buf[2]
+	if key == '\n' {
+		return '\r'
 	}
-
-	return buf[0]
+	return key
 }
 
 func (t *termRaw) GetSize() (width int, height int, err error) {
