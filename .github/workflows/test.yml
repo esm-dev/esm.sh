@@ -42,10 +42,11 @@ jobs:
         run: test/bootstrap.ts -q
 
   cli_test:
-    name: CLI Test
+    name: CLI Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
 
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: macos-latest
@@ -67,7 +68,31 @@ jobs:
       - name: Build CLI
         run: go build -o esm.sh${{ matrix.ext }} main.go
 
-      - name: Run CLI
+      - name: Initialize a React TypeScript app
+        run: ./esm.sh${{ matrix.ext }} init ci-app --template react --typescript
+
+      - name: Serve the generated app
+        shell: python
+        timeout-minutes: 1
+        run: |
+          import subprocess
+          from urllib.request import urlopen
+
+          cmd = ["./esm.sh${{ matrix.ext }}", "serve", "ci-app", "--port", "0"]
+          with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as server:
+              try:
+                  url = server.stdout.readline().split()[-1]
+                  with urlopen(url, timeout=10) as response:
+                      html = response.read()
+                      assert b"<title>ci-app</title>" in html
+                      assert b"./app/main.tsx" in html
+                  with urlopen(url + "/app/main.tsx", timeout=10) as response:
+                      assert response.headers.get_content_type() == "application/javascript"
+                      assert b"react/jsx-runtime" in response.read()
+              finally:
+                  server.kill()
+
+      - name: Add React imports
         run: ./esm.sh${{ matrix.ext }} add --no-prompt react react/jsx-runtime react-dom react-dom/client
 
       - name: Check CLI Output
