@@ -120,6 +120,8 @@ Node.js and Bun cannot import from esm.sh URLs.
 
 ## Using CLI
 
+The `esm.sh` CLI manages the import map in `index.html` and purges cached builds on the CDN.
+
 ### Installation
 
 ```sh
