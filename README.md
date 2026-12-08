@@ -429,6 +429,17 @@ esm.sh supports configuring the build options by adding the `esm.sh` field to yo
 
 esm.sh is not supported by Node.js/Bun currently.
 
+## Agent Skills
+
+The [skills](./skills) directory has agent skills for esm.sh:
+
+- [`nobuild-cdn`](./skills/nobuild-cdn/SKILL.md): import npm, JSR, and GitHub packages from esm.sh.
+- [`nobuild-site`](./skills/nobuild-site/SKILL.md): create, serve, and deploy no-build websites.
+
+```sh
+npx skills add esm-dev/esm.sh
+```
+
 ## Global CDN
 
 <img width="150" align="right" src="./server/embed/images/cloudflare.svg" />
