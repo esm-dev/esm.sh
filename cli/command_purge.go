@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 
 	"github.com/esm-dev/esm.sh/internal/importmap"
@@ -21,7 +20,7 @@ Examples:
   esm.sh purge react@19
 
 Arguments:
-  specifier   Package to purge on the configured CDN (or $ESM_SH_ORIGIN)
+  specifier   Package to purge on the configured CDN
 
 Options:
   --help, -h   Show help message
@@ -40,7 +39,7 @@ func purgeCommand() error {
 	if _, err := importmap.SpecifierPath(specifier); err != nil {
 		return err
 	}
-	api, err := authenticatedAPI(os.Getenv("ESM_SH_ORIGIN"))
+	api, err := authenticatedAPI()
 	// [warning] servers without GitHub OAuth accept purges without a token.
 	if err != nil && !errors.Is(err, errNotLoggedIn) {
 		return err

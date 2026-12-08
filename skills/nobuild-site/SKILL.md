@@ -116,10 +116,10 @@ esm.sh deploy --name=blog ./myapp  # <github-user>-blog
 - If `data-appid` is lost, deploy with the same `--name` to get it back. For a random name, write the old ID back by hand: `<html data-appid="<github-user>-maplefern">`.
 - To use another name, remove `data-appid` and deploy with the new `--name`. This creates a new site. The old site stays and cannot be deleted.
 - Limits: 100 files and 50 MiB per website, 100 websites and 10 GiB of deployments per account. The account limits are lifetime totals: every new site and every deploy counts, and nothing frees them. Do not create new sites to rename or to test.
-- For a self-hosted esm.sh server, set `ESM_SH_ORIGIN` for `login`, `whoami`, `deploy`, and `purge`. The login token is saved per server, so `login` needs the same value as `deploy`.
+- For a self-hosted esm.sh server, run `esm.sh config set cdn <origin>` first. `add`, `login`, `deploy`, and `purge` then use that server. The login token is saved per server, so log in again after you change it.
 
 ```sh
-export ESM_SH_ORIGIN=https://esm.example.com
+esm.sh config set cdn https://esm.example.com
 esm.sh login
 esm.sh deploy ./myapp
 ```

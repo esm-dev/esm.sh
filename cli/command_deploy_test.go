@@ -113,7 +113,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 		if command == "init" || command == "config" {
 			cmd.Dir = dir
 		}
-		cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "ESM_SH_ORIGIN=", "HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+dir, "AppData="+dir)
+		cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+dir, "AppData="+dir)
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: %s %v", command, output, err)
@@ -159,17 +159,20 @@ func TestLoginDeployAndPurge(t *testing.T) {
 		t.Fatal(err)
 	}
 	deploy := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", "deploy", "--name=docsv2", newSite)
-	deploy.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "HOME="+dir, "USERPROFILE="+dir, "ESM_SH_ORIGIN="+origin)
+	deploy.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "HOME="+dir, "USERPROFILE="+dir)
 	if output, err := deploy.CombinedOutput(); err == nil || !bytes.Contains(output, []byte("website name is already taken")) {
 		t.Fatalf("expected a name conflict, got %s (%v)", output, err)
 	}
 	if data, err := os.ReadFile(index); err != nil || string(data) != source || version.Load() != 2 {
 		t.Fatal("a failed reservation changed the new site or published a version", err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, ".esm.sh", "config"), []byte("cdn = http://cdn.example\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", "whoami")
-	cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "HOME="+dir, "USERPROFILE="+dir, "ESM_SH_ORIGIN=http://cdn.example")
+	cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "HOME="+dir, "USERPROFILE="+dir)
 	if output, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(output, []byte("require HTTPS")) {
-		t.Fatalf("expected the HTTP override to be refused before sending a token: %s", output)
+		t.Fatalf("expected the HTTP origin to be refused before sending a token: %s", output)
 	}
 }
 
@@ -262,6 +265,9 @@ func TestDeployChecksBeforeReserve(t *testing.T) {
 	if _, err := authToken(origin, "test-session"); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(home, ".esm.sh", "config"), []byte("cdn = "+origin+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for name, data := range map[string]string{"index.html": "<html></html>", "notes.xyz": "", ".env": ""} {
 		if err := os.WriteFile(filepath.Join(site, name), []byte(data), 0644); err != nil {
 			t.Fatal(err)
@@ -272,7 +278,7 @@ func TestDeployChecksBeforeReserve(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Chmod(site, 0755) })
 	cmd := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", "deploy", site)
-	cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "ESM_SH_ORIGIN="+origin)
+	cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1")
 	output, err := cmd.CombinedOutput()
 	if err == nil || requests.Load() != 0 {
 		t.Fatalf("expected a local failure before the reservation: %s (%v, %d requests)", output, err, requests.Load())

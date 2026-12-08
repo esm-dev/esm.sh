@@ -129,7 +129,7 @@ esm.sh login
 esm.sh purge react@19.0.0
 ```
 
-For a self-hosted server, set `ESM_SH_ORIGIN` for both commands.
+For a self-hosted server, run `esm.sh config set cdn <origin>` first.
 
 ## Rules
 

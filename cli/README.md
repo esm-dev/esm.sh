@@ -59,7 +59,7 @@ Run `esm.sh config set cdn <origin>` to change the cdn origin. Default is `https
 esm.sh config set cdn https://cdn.example.com
 ```
 
-For `login`, `whoami`, `deploy`, and `purge`, the `ESM_SH_ORIGIN` environment variable takes precedence over the saved CDN, e.g. `ESM_SH_ORIGIN=http://localhost:8080 esm.sh deploy`.
+`login`, `whoami`, `deploy`, and `purge` use the saved CDN too. The login token is saved per CDN.
 
 For `add`, and `tidy`, the import map’s `config.cdn` takes precedence over the saved CDN.
 

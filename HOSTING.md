@@ -80,7 +80,7 @@ Run website hosting on one server instance. The registry is a local database, so
 
 On a website host, `/?rev=1` serves the first release and `/about?rev=1` serves its About page. Pages of a release load local scripts, styles, import-map targets, images, and media of the same release. Omit `rev` to follow the latest deployment.
 
-For local development, set `ESM_SH_ORIGIN=http://localhost:8080` in the CLI environment. The default `websiteHost` is `localhost`, so browsers open `http://<appid>.localhost:8080/` without DNS setup. Only hosts whose subdomain is an app ID are served as websites; other hosts reach the CDN.
+For local development, run `esm.sh config set cdn http://localhost:8080`. The default `websiteHost` is `localhost`, so browsers open `http://<appid>.localhost:8080/` without DNS setup. Only hosts whose subdomain is an app ID are served as websites; other hosts reach the CDN.
 
 ### Deploy API
 
