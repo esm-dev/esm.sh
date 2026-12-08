@@ -37,7 +37,7 @@ var (
 	errWebsiteVersion   = errors.New("version not found")
 	errWebsiteQuota     = errors.New("each account can create up to 100 websites")
 	errWebsiteNameTaken = errors.New("website name is already taken")
-	errWebsiteStorage   = errors.New("each account can store up to 1 GiB of website deployments")
+	errWebsiteStorage   = errors.New("each account can store up to 10 GiB of website deployments")
 )
 
 type websiteRecord struct {
@@ -390,7 +390,7 @@ func addWebsiteUsage(tx *bolt.Tx, uid int64, size int64) error {
 	if b := meta.Get(key); len(b) == 8 {
 		used = int64(binary.BigEndian.Uint64(b))
 	}
-	if used+size > 1<<30 {
+	if used+size > 10*GB {
 		return errWebsiteStorage
 	}
 	return meta.Put(key, binary.BigEndian.AppendUint64(nil, uint64(used+size)))

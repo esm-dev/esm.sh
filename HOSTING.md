@@ -74,7 +74,7 @@ Run `esm.sh deploy --name=docs` to publish a new website as `<github-username>-d
 
 Point wildcard DNS for `*.<websiteHost>` at the server and terminate TLS for that wildcard at your proxy. Use a separate domain for user websites and forward the original Host header. Configure GitHub OAuth as above. Deployments purge the website hostname in the configured Cloudflare zone.
 
-The server keeps website owners, account quotas, and every published deployment version in `<workDir>/websites.db`. It backs up this database to the storage key `websites.db` one second after the last creation or deployment. On startup it uses the local database if present, or restores the backup. Website requests look up the app locally and fetch its versioned archive on a cache miss.
+The server keeps website owners, account quotas, and every published deployment version in `<workDir>/websites.db`. It backs up this database to the storage key `websites.db` one second after the last creation or deployment. On startup it uses the local database if present, or restores the backup. Website requests look up the app locally and fetch its versioned archive on a cache miss. Each account can create up to 100 websites and store up to 10 GiB of deployments. Old deployments stay stored, so they still count toward the storage limit.
 
 Run website hosting on one server instance. The registry is a local database, so other instances would serve stale versions, and their backups would overwrite each other. Deploys are serialized per app in that one process, which also keeps S3-compatible stores that ignore `If-None-Match` from overwriting a release.
 
