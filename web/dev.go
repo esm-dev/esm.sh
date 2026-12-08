@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"net/url"
 	"path"
@@ -14,8 +15,8 @@ import (
 
 var esmTarget = regexp.MustCompile(`/(es20[0-9]{2}|esnext|deno|denonext|node)/`)
 
-func devImports(imports, root map[string]string, config importmap.Config) {
-	cdn := config.CDNOrigin()
+func devImports(imports, root map[string]string, config importmap.Config, defaultCDN string) {
+	cdn := cmp.Or(config.CDNOrigin(), defaultCDN)
 	for key, raw := range imports {
 		if !strings.HasPrefix(raw, importmap.DefaultCDNOrigin+"/") && (cdn == "" || !strings.HasPrefix(raw, cdn+"/")) {
 			continue
@@ -89,7 +90,8 @@ func devImports(imports, root map[string]string, config importmap.Config) {
 	}
 }
 
-func devHTML(source []byte) ([]byte, string) {
+// devHTML uses defaultCDN for the imports without `config.cdn`, the CLI adds them from its saved CDN.
+func devHTML(source []byte, defaultCDN string) ([]byte, string) {
 	var out bytes.Buffer
 	var framework string
 	z := html.NewTokenizer(bytes.NewReader(source))
@@ -111,9 +113,9 @@ func devHTML(source []byte) ([]byte, string) {
 				out.Write(z.Raw())
 				break
 			}
-			devImports(im.Imports, im.Imports, im.Config)
+			devImports(im.Imports, im.Imports, im.Config, defaultCDN)
 			for _, scope := range im.Scopes {
-				devImports(scope, im.Imports, im.Config)
+				devImports(scope, im.Imports, im.Config, defaultCDN)
 			}
 			for key := range im.Imports {
 				if pkg, ok := strings.CutSuffix(key, "/jsx-runtime"); ok {

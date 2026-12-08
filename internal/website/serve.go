@@ -13,6 +13,7 @@ import (
 
 	"github.com/esm-dev/esm.sh/internal/importmap"
 	"github.com/esm-dev/esm.sh/internal/mime"
+	esbuild "github.com/ije/esbuild-internal/api"
 	"golang.org/x/net/html"
 )
 
@@ -41,8 +42,8 @@ func VersionURL(raw string, version int) string {
 	if err != nil || u.IsAbs() || u.Host != "" {
 		return raw
 	}
-	ext := path.Ext(u.Path)
-	if !IsModule(ext) && ext != ".css" {
+	// [warning] pin files only: a query breaks import-map prefixes like `./lib/`, and pages are navigation targets.
+	if path.Ext(u.Path) == "" {
 		return raw
 	}
 	q := u.Query()
@@ -58,10 +59,14 @@ func versionedImport(specifier string, version int) string {
 	return specifier
 }
 
-func websiteHTML(source []byte, version int, fallback bool) []byte {
+func websiteHTML(source []byte, page string, version int, fallback bool) []byte {
 	var out bytes.Buffer
+	var local *importmap.ImportMap
 	baseOffset := 0
-	importMapScript := false
+	script := ""
+	if fallback {
+		page = "/"
+	}
 	z := html.NewTokenizer(bytes.NewReader(source))
 	for {
 		kind := z.Next()
@@ -70,9 +75,10 @@ func websiteHTML(source []byte, version int, fallback bool) []byte {
 		}
 		start := out.Len()
 		out.Write(z.Raw())
-		if version > 0 && importMapScript && kind == html.TextToken {
+		if version > 0 && kind == html.TextToken && script == "importmap" {
 			var im importmap.ImportMapJson
 			if json.Unmarshal(z.Raw(), &im) == nil {
+				local = localImportMap(page, im.Imports)
 				changed := false
 				mapsToPin := []map[string]string{im.Imports}
 				for scope, imports := range im.Scopes {
@@ -98,9 +104,10 @@ func websiteHTML(source []byte, version int, fallback bool) []byte {
 						}
 					}
 				}
-				for key, hash := range im.Integrity {
-					if pinned := VersionURL(key, version); pinned != key {
-						im.Integrity[pinned] = hash
+				// [warning] a pinned release may rebuild local modules, so their source hashes no longer match.
+				for key := range im.Integrity {
+					if VersionURL(key, version) != key {
+						delete(im.Integrity, key)
 						changed = true
 					}
 				}
@@ -110,8 +117,13 @@ func websiteHTML(source []byte, version int, fallback bool) []byte {
 					out.Write(encoded)
 				}
 			}
+		} else if version > 0 && kind == html.TextToken && script == "module" && bytes.Contains(z.Raw(), []byte("import")) {
+			if result, err := Transform(TransformOptions{Lang: "js", Code: string(z.Raw()), KeepUnused: true}, local, version, esbuild.ESNext); err == nil {
+				out.Truncate(start)
+				out.WriteString(result.Code)
+			}
 		}
-		importMapScript = false
+		script = ""
 		if fallback && kind == html.DoctypeToken {
 			baseOffset = out.Len()
 		}
@@ -132,21 +144,50 @@ func websiteHTML(source []byte, version int, fallback bool) []byte {
 				}
 			}
 		}
-		if tag.Data != "link" && tag.Data != "script" {
+		if version == 0 {
 			continue
 		}
+		if tag.Data == "script" {
+			script = "classic"
+		}
+		changed := false
+		pinHref := tag.Data == "link"
+		for _, attr := range tag.Attr {
+			if attr.Key == "rel" && (strings.Contains(attr.Val, "canonical") || strings.Contains(attr.Val, "alternate")) {
+				pinHref = false
+			}
+		}
 		for i, attr := range tag.Attr {
-			if tag.Data == "script" && attr.Key == "type" && strings.EqualFold(attr.Val, "importmap") {
-				importMapScript = true
-			}
-			if tag.Data == "link" && attr.Key == "href" || tag.Data == "script" && attr.Key == "src" {
-				if v := VersionURL(attr.Val, version); v != attr.Val {
-					tag.Attr[i].Val = v
-					out.Truncate(start)
-					out.WriteString(tag.String())
-					break
+			v := attr.Val
+			switch {
+			case tag.Data == "script" && attr.Key == "type":
+				script = strings.ToLower(attr.Val)
+			case tag.Data == "script" && attr.Key == "src":
+				script = "external"
+				v = VersionURL(v, version)
+			case attr.Key == "src" || attr.Key == "poster" || pinHref && attr.Key == "href":
+				v = VersionURL(v, version)
+			case attr.Key == "srcset":
+				candidates := strings.Split(v, ",")
+				for j, c := range candidates {
+					if f := strings.Fields(c); len(f) > 0 {
+						f[0] = VersionURL(f[0], version)
+						candidates[j] = strings.Join(f, " ")
+					}
 				}
+				v = strings.Join(candidates, ", ")
 			}
+			if v != attr.Val {
+				tag.Attr[i].Val = v
+				changed = true
+			}
+		}
+		if script != "importmap" && script != "module" {
+			script = ""
+		}
+		if changed {
+			out.Truncate(start)
+			out.WriteString(tag.String())
 		}
 	}
 	if fallback {
@@ -167,9 +208,9 @@ func ServeFiles(w http.ResponseWriter, r *http.Request, files map[string][]byte,
 			name += ".html"
 		} else if data, ok = files[name+"/index.html"]; ok {
 			if !strings.HasSuffix(r.URL.Path, "/") {
-				u := *r.URL
-				u.Path += "/"
-				http.Redirect(w, r, u.RequestURI(), http.StatusFound)
+				// [warning] build the location from the cleaned name, `//docs/` would redirect to another host.
+				u := url.URL{Path: "/" + name + "/", RawQuery: r.URL.RawQuery}
+				http.Redirect(w, r, u.String(), http.StatusFound)
 				return
 			}
 			name += "/index.html"
@@ -199,7 +240,7 @@ func ServeFiles(w http.ResponseWriter, r *http.Request, files map[string][]byte,
 	ct := mime.GetContentType(name)
 	switch {
 	case ext == ".html" || ext == ".htm":
-		data = websiteHTML(data, version, !ok)
+		data = websiteHTML(data, "/"+name, version, !ok)
 	case IsModule(ext) || ext == ".css":
 		if IsModule(ext) {
 			ct = "application/javascript; charset=utf-8"

@@ -102,3 +102,61 @@ func TestBuildPinnedJS(t *testing.T) {
 		}
 	}
 }
+
+func TestNeedsBuildModules(t *testing.T) {
+	for src, want := range map[string]bool{
+		"export * from './a.js'":                             true,
+		"// important\n(function(){ module.exports = 1 })()": false,
+		"// imported\nvar g = 1":                             false,
+		"import('./lazy.js')":                                false,
+	} {
+		if NeedsBuild("main.js", []byte(src), 1) != want {
+			t.Errorf("NeedsBuild(%q) != %v", src, want)
+		}
+	}
+	if !NeedsBuild("a.css", []byte(`@import "./theme.css";`), 1) || NeedsBuild("a.css", []byte(`@import "./theme.css";`), 0) {
+		t.Error("unexpected NeedsBuild result for css")
+	}
+}
+
+func TestBuildPinnedRelease(t *testing.T) {
+	files := map[string][]byte{
+		"index.html": []byte(`<script type="importmap">{"imports":{"local/":"./lib/"}}</script>`),
+		"about.html": []byte(`<script type="importmap">{"imports":{"preact/":"https://esm.sh/preact/","local/":"./lib/"}}</script><script type="module" src="./about.tsx"></script>`),
+		"about.tsx":  []byte(`import "local/util.js"; import data from "./data.json" with { type: "json" }; export default () => <p>{data.a}</p>`),
+		"style.css":  []byte(`@import "./theme.css"; body { background: url(bg.png) }`),
+	}
+	out, err := Build(t.Context(), "about.tsx", files, 2, TransformOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"preact/jsx-runtime"`, `"/lib/util.js?rev=2"`, `"./data.json?rev=2"`} {
+		if !strings.Contains(string(out), want) {
+			t.Fatalf("missing %s in %s", want, out)
+		}
+	}
+	out, err = Build(t.Context(), "style.css", files, 2, TransformOptions{}, nil)
+	if err != nil || !strings.Contains(string(out), `"./theme.css?rev=2"`) || !strings.Contains(string(out), `bg.png?rev=2`) {
+		t.Fatal(string(out), err)
+	}
+}
+
+func TestPinnedHTML(t *testing.T) {
+	page := `<script type="importmap">{"imports":{"app":"./app.js","local/":"./lib/"},"integrity":{"./app.js":"sha384-x"}}</script>` +
+		`<script type="module">import "app"; import "local/a.js"; import "./b.js"</script><script>var x = "./c.js"</script>` +
+		`<img src="./logo.png" srcset="./a.png 1x, ./b.png 2x"><a href="./about"><link rel="canonical" href="/about.html">`
+	out := string(websiteHTML([]byte(page), "/index.html", 3, false))
+	for _, want := range []string{`"./app.js?rev=3"`, `"./lib/"`, `"/lib/a.js?rev=3"`, `"./b.js?rev=3"`, `var x = "./c.js"`, `src="./logo.png?rev=3"`, `srcset="./a.png?rev=3 1x, ./b.png?rev=3 2x"`, `href="./about"`, `href="/about.html"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s in %s", want, out)
+		}
+	}
+	if strings.Contains(out, "sha384") {
+		t.Error("kept stale integrity", out)
+	}
+	res := httptest.NewRecorder()
+	ServeFiles(res, httptest.NewRequest("GET", "//docs?x=1", nil), map[string][]byte{"docs/index.html": nil}, 0, false, "", nil)
+	if res.Header().Get("Location") != "/docs/?x=1" {
+		t.Error("redirect:", res.Header().Get("Location"))
+	}
+}

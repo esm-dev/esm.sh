@@ -121,11 +121,16 @@ func Transform(options TransformOptions, importMap *importmap.ImportMap, version
 					build.OnResolve(esbuild.OnResolveOptions{Filter: ".*"}, func(args esbuild.OnResolveArgs) (esbuild.OnResolveResult, error) {
 						path := args.Path
 						if importMap != nil {
-							if resolved, ok := importMap.Resolve(path, nil); ok && (strings.HasPrefix(resolved, "https://") || strings.HasPrefix(resolved, "http://")) {
+							if resolved, ok := importMap.Resolve(path, nil); ok && (strings.HasPrefix(resolved, "https://") || strings.HasPrefix(resolved, "http://") || strings.HasPrefix(resolved, "/") && !strings.HasPrefix(resolved, "//")) {
 								path = resolved
 							}
 						}
-						path = versionedImport(path, version)
+						if args.Kind == esbuild.ResolveCSSImportRule || args.Kind == esbuild.ResolveCSSURLToken {
+							// CSS resolves bare paths like `url(logo.png)` relatively
+							path = VersionURL(path, version)
+						} else {
+							path = versionedImport(path, version)
+						}
 						runtimePath := path
 						if strings.HasPrefix(path, "https://") || strings.HasPrefix(path, "http://") {
 							if u, err := url.Parse(path); err == nil {

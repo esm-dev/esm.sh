@@ -99,7 +99,7 @@ func TestFrameworkDevImports(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			html, refresh := devHTML(page)
+			html, refresh := devHTML(page, "")
 			if !strings.Contains(string(html), "/es2022/"+pkg+".development.mjs") {
 				t.Fatal("missing development runtime")
 			}

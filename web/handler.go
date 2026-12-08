@@ -20,6 +20,7 @@ type Config struct {
 	AppDir   string
 	Fallback string
 	Dev      bool
+	CDN      string
 }
 
 type Handler struct {
@@ -80,7 +81,7 @@ func (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.devFiles = maps.Clone(files)
 			for name, data := range files {
 				if (path.Ext(name) == ".html" || path.Ext(name) == ".htm") && name != "404.html" {
-					page, framework := devHTML(data)
+					page, framework := devHTML(data, s.config.CDN)
 					if name == "index.html" {
 						s.framework = framework
 					}

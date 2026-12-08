@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +13,6 @@ import (
 )
 
 var apiHTTPClient = &http.Client{
-	Timeout:       2 * time.Minute,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
@@ -54,7 +54,14 @@ func (api apiClient) post(command string, body io.Reader, contentType string, wa
 }
 
 func (api apiClient) request(method, command string, body io.Reader, contentType string, wantStatus int, result any) error {
-	req, err := http.NewRequest(method, api.origin+"/"+command, body)
+	// [warning] uploading a deploy archive may take minutes on a slow link, the server reads it for up to five.
+	timeout := 2 * time.Minute
+	if body != nil {
+		timeout = 10 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, method, api.origin+"/"+command, body)
 	if err != nil {
 		return err
 	}

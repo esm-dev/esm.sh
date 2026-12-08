@@ -12,7 +12,7 @@
   "cdnOrigin": "",
 
   // Route <appid>.<websiteHost> to the server. The default websiteHost is localhost.
-  "websiteHost": "local",
+  "websiteHost": "localhost",
 
   // GitHub OAuth credentials for website deployment and package purging.
   "githubClientId": "",

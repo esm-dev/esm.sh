@@ -12,6 +12,7 @@ import (
 
 	"github.com/esm-dev/esm.sh/internal/deno"
 	"github.com/esm-dev/esm.sh/internal/nodejs"
+	"github.com/esm-dev/esm.sh/internal/website"
 	esbuild "github.com/ije/esbuild-internal/api"
 )
 
@@ -61,7 +62,7 @@ func runLoaderContext(ctx context.Context, loaderJsPath string, filename string,
 		return
 	}
 	if output[0] != '1' && output[0] != '2' {
-		err = errors.New(string(output[2:]))
+		err = website.CompileError{Err: errors.New(string(output[2:]))}
 		return
 	}
 	lang := "js"

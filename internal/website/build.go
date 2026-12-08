@@ -6,8 +6,10 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"path"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -15,6 +17,10 @@ import (
 	"github.com/esm-dev/esm.sh/internal/npm"
 	"github.com/esm-dev/esm.sh/internal/website/oxide"
 	esbuild "github.com/ije/esbuild-internal/api"
+	esbuild_config "github.com/ije/esbuild-internal/config"
+	"github.com/ije/esbuild-internal/js_ast"
+	"github.com/ije/esbuild-internal/js_parser"
+	"github.com/ije/esbuild-internal/logger"
 	"golang.org/x/net/html"
 )
 
@@ -33,13 +39,27 @@ var tailwindImport = regexp.MustCompile(`(?i)@import\s+(?:url\(\s*)?["']tailwind
 
 type Loader func(ctx context.Context, compiler, version, filename, code string) (string, string, error)
 
-// [warning] a pinned release must also pin the relative imports of plain JS, or it loads files from the latest release.
+// CompileError is a deterministic source error. Other build errors may be transient.
+type CompileError struct{ Err error }
+
+func (e CompileError) Error() string { return e.Err.Error() }
+
+// esbuild runs on the request goroutine, limit the concurrent runs
+var transformSema = make(chan struct{}, runtime.NumCPU())
+
+// [warning] a pinned release must also pin the relative imports of plain JS and CSS, or it loads files from the latest release.
 func NeedsBuild(name string, source []byte, version int) bool {
 	switch ext := path.Ext(name); ext {
 	case ".js", ".mjs":
-		return version > 0 && bytes.Contains(source, []byte("import"))
+		if version == 0 || !bytes.Contains(source, []byte("import")) && !bytes.Contains(source, []byte("export")) {
+			return false
+		}
+		ast, ok := js_parser.Parse(logger.NewDeferLog(logger.DeferLogNoVerboseOrDebug, nil), logger.Source{Contents: string(source)}, js_parser.OptionsFromConfig(&esbuild_config.Options{}))
+		// [warning] never convert a classic script, esbuild may add `export default` and break its globals.
+		// A script with only dynamic imports can be either kind, so it stays unchanged.
+		return ok && len(ast.ImportRecords) > 0 && (ext == ".mjs" || ast.ExportsKind == js_ast.ExportsESM)
 	case ".css":
-		return tailwindImport.Match(source)
+		return tailwindImport.Match(source) || version > 0 && (bytes.Contains(source, []byte("@import")) || bytes.Contains(source, []byte("url(")))
 	default:
 		return IsModule(ext)
 	}
@@ -47,36 +67,31 @@ func NeedsBuild(name string, source []byte, version int) bool {
 
 func Build(ctx context.Context, name string, files map[string][]byte, version int, options TransformOptions, load Loader) ([]byte, error) {
 	ext := path.Ext(name)
+	code := string(files[name])
 	if ext == ".css" {
-		css, err := buildCSS(ctx, name, files, load)
-		if err != nil {
-			return nil, err
+		if tailwindImport.MatchString(code) {
+			css, err := buildCSS(ctx, name, files, load)
+			if err != nil || version == 0 {
+				return []byte(css), err
+			}
+			code = css
 		}
-		return []byte(css), nil
+		options.Filename, options.Lang, options.Code = name, "css", code
+		return transform(ctx, options, nil, version)
 	}
-	var im *importmap.ImportMap
-	var err error
-	if ext == ".jsx" || ext == ".tsx" || ext == ".svelte" || ext == ".vue" {
-		z := html.NewTokenizer(bytes.NewReader(files["index.html"]))
-		for kind := z.Next(); kind != html.ErrorToken; kind = z.Next() {
-			if kind != html.StartTagToken {
-				continue
+	var im, local *importmap.ImportMap
+	if version > 0 || ext == ".jsx" || ext == ".tsx" || ext == ".svelte" || ext == ".vue" {
+		if page, raw := pageImportMap(name, files); raw != nil {
+			var m importmap.ImportMapJson
+			err := json.Unmarshal(raw, &m)
+			if err == nil {
+				im, err = importmap.Parse(nil, raw)
 			}
-			tag := z.Token()
-			if tag.Data != "script" {
-				continue
+			if err != nil {
+				return nil, CompileError{fmt.Errorf("invalid import map in %s: %w", page, err)}
 			}
-			for _, attr := range tag.Attr {
-				if attr.Key == "type" && strings.EqualFold(attr.Val, "importmap") && z.Next() == html.TextToken {
-					im, err = importmap.Parse(nil, z.Text())
-					if err != nil {
-						return nil, fmt.Errorf("invalid import map: %w", err)
-					}
-					break
-				}
-			}
-			if im != nil {
-				break
+			if version > 0 {
+				local = localImportMap("/"+page, m.Imports)
 			}
 		}
 	}
@@ -85,7 +100,6 @@ func Build(ctx context.Context, name string, files map[string][]byte, version in
 		// [warning] plain JS may be a classic script: minifying or tree shaking may remove or rename its globals.
 		lang, options.Minify, options.KeepUnused = "js", false, true
 	}
-	code := string(files[name])
 	if lang == "svelte" || lang == "vue" {
 		compilerVersion := "3.5.13"
 		if lang == "svelte" {
@@ -98,6 +112,7 @@ func Build(ctx context.Context, name string, files map[string][]byte, version in
 				}
 			}
 		}
+		var err error
 		lang, code, err = load(ctx, lang, compilerVersion, name, code)
 		if err != nil {
 			return nil, err
@@ -110,11 +125,81 @@ func Build(ctx context.Context, name string, files map[string][]byte, version in
 	if im != nil && options.JSXImportSource == "" && (lang == "jsx" || lang == "tsx") {
 		options.JSXImportSource = jsxImportSource(im.Imports)
 	}
-	result, err := Transform(options, nil, version, esbuild.ESNext)
+	return transform(ctx, options, local, version)
+}
+
+func transform(ctx context.Context, options TransformOptions, im *importmap.ImportMap, version int) ([]byte, error) {
+	select {
+	case transformSema <- struct{}{}:
+		defer func() { <-transformSema }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	result, err := Transform(options, im, version, esbuild.ESNext)
 	if err != nil {
-		return nil, err
+		return nil, CompileError{err}
 	}
 	return []byte(result.Code), nil
+}
+
+// pageImportMap returns the import map of the page that loads the module, else of index.html, else of any page.
+func pageImportMap(name string, files map[string][]byte) (page string, raw []byte) {
+	pages := []string{}
+	for n := range files {
+		if ext := path.Ext(n); (ext == ".html" || ext == ".htm") && n != "index.html" {
+			pages = append(pages, n)
+		}
+	}
+	slices.Sort(pages)
+	for _, p := range append([]string{"index.html"}, pages...) {
+		var m []byte
+		loads := false
+		z := html.NewTokenizer(bytes.NewReader(files[p]))
+		for kind := z.Next(); kind != html.ErrorToken; kind = z.Next() {
+			if kind != html.StartTagToken && kind != html.SelfClosingTagToken {
+				continue
+			}
+			tag := z.Token()
+			if tag.Data != "script" && tag.Data != "link" {
+				continue
+			}
+			for _, a := range tag.Attr {
+				if tag.Data == "script" && a.Key == "type" && strings.EqualFold(a.Val, "importmap") && m == nil && z.Next() == html.TextToken {
+					m = bytes.Clone(z.Raw())
+				} else if a.Key == "src" || a.Key == "href" {
+					if u, err := url.Parse(a.Val); err == nil && !u.IsAbs() && u.Host == "" && u.Path != "" {
+						if !strings.HasPrefix(u.Path, "/") {
+							u.Path = path.Join("/", path.Dir(p), u.Path)
+						}
+						loads = loads || u.Path[1:] == name
+					}
+				}
+			}
+		}
+		if m != nil && raw == nil {
+			page, raw = p, m
+		}
+		if m != nil && loads {
+			return p, m
+		}
+	}
+	return
+}
+
+// localImportMap keeps the local targets of a page import map. Transform resolves them so a pinned release can pin them.
+func localImportMap(page string, imports map[string]string) *importmap.ImportMap {
+	local := map[string]string{}
+	for key, value := range imports {
+		if strings.HasPrefix(value, "./") || strings.HasPrefix(value, "../") || strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//") {
+			local[key] = value
+		}
+	}
+	if len(local) == 0 {
+		return nil
+	}
+	data, _ := json.Marshal(importmap.ImportMapJson{Imports: local})
+	im, _ := importmap.Parse(&url.URL{Path: page}, data)
+	return im
 }
 
 func buildCSS(ctx context.Context, filename string, files map[string][]byte, load Loader) (string, error) {

@@ -16,7 +16,7 @@ import (
 	"github.com/hashicorp/golang-lru/v2/expirable"
 )
 
-// [warning] releases are immutable, so a failed build would fail again; do not rerun it on every request.
+// [warning] releases are immutable, so a source error would fail again; do not rerun it on every request.
 var websiteBuildErrors = expirable.NewLRU[string, error](4096, nil, 10*time.Minute)
 
 func (s *websiteServer) builtFile(ctx context.Context, release, name string, files map[string][]byte, version int) ([]byte, error) {
@@ -24,35 +24,33 @@ func (s *websiteServer) builtFile(ctx context.Context, release, name string, fil
 	if !website.NeedsBuild(name, source, version) {
 		return source, nil
 	}
-	key := "website-builds/v3/" + strings.TrimPrefix(release, "websites/") + "/" + name
-	if err, ok := websiteBuildErrors.Get(key); ok {
-		return nil, err
-	}
-	unlock, err := s.locks.LockContext(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-	defer unlock()
-	if err, ok := websiteBuildErrors.Get(key); ok {
-		return nil, err
-	}
-	f, _, err := s.storage.Get(key)
-	if err == nil {
-		defer f.Close()
-		return io.ReadAll(f)
-	}
-	if !errors.Is(err, storage.ErrNotFound) {
-		return nil, err
-	}
-	select {
-	case treeShakeSema <- struct{}{}:
-		defer func() { <-treeShakeSema }()
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	key := "website-builds/v4/" + strings.TrimPrefix(release, "websites/") + "/" + name
+	// build outputs are immutable, so read them before taking the lock and again after it
+	for locked := false; ; locked = true {
+		if err, ok := websiteBuildErrors.Get(key); ok {
+			return nil, err
+		}
+		f, _, err := s.storage.Get(key)
+		if err == nil {
+			defer f.Close()
+			return io.ReadAll(f)
+		}
+		if !errors.Is(err, storage.ErrNotFound) {
+			return nil, err
+		}
+		if locked {
+			break
+		}
+		unlock, err := s.locks.LockContext(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		defer unlock()
 	}
 	data, err := website.Build(ctx, name, files, version, website.TransformOptions{Minify: config.Minify}, loadWebsiteCompiler)
 	if err != nil {
-		if ctx.Err() == nil {
+		// [warning] compiler setup and loader failures may be transient, cache only source errors.
+		if errors.As(err, new(website.CompileError)) {
 			websiteBuildErrors.Add(key, err)
 		}
 		return nil, err

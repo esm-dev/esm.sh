@@ -69,5 +69,9 @@ func serveCommand(args []string) error {
 	}
 	defer listener.Close()
 	fmt.Printf("Serving %s at http://localhost:%d\n", dir, listener.Addr().(*net.TCPAddr).Port)
-	return http.Serve(listener, web.NewHandler(web.Config{AppDir: dir, Dev: *dev}))
+	cdn, err := configuredCDNOrigin()
+	if err != nil {
+		return err
+	}
+	return http.Serve(listener, web.NewHandler(web.Config{AppDir: dir, Dev: *dev, CDN: cdn}))
 }

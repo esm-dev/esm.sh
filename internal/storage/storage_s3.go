@@ -341,6 +341,7 @@ func (s3 *s3Storage) GetContext(ctx context.Context, name string) (content io.Re
 
 func (s3 *s3Storage) Create(ctx context.Context, name string, data []byte) (bool, error) {
 	// [warning] some S3-compatible stores ignore `If-None-Match`; check first so they never overwrite a key.
+	// The check is not atomic, so callers must serialize writers of the same key.
 	if _, err := s3.StatContext(ctx, name); err == nil {
 		return false, nil
 	} else if !errors.Is(err, ErrNotFound) {

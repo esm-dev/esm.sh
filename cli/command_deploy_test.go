@@ -114,9 +114,6 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			cmd.Dir = dir
 		}
 		cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "ESM_SH_ORIGIN=", "HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+dir, "AppData="+dir)
-		if command == "purge" {
-			cmd.Env = append(cmd.Env, "ESM_SH_ORIGIN="+origin)
-		}
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: %s %v", command, output, err)
