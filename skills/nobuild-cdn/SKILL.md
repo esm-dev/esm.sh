@@ -67,22 +67,6 @@ A trailing-slash map key cannot carry `?query`. Put the query after the version 
 { "imports": { "react-dom/": "https://esm.sh/react-dom@19.2.4&dev/" } }
 ```
 
-### Add imports with `esm.sh add`
-
-Prefer `esm.sh add` to writing import map entries by hand. It resolves exact versions, adds dependencies under `scopes`, and adds `integrity` hashes. It edits the closest `index.html`, or creates one if there is none.
-
-```sh
-esm.sh add react                  # latest version
-esm.sh add react@19               # semver range
-esm.sh add react@19.2.4           # exact version
-esm.sh add react/jsx-runtime      # a sub-module
-esm.sh add --all react            # all sub-modules of the package
-esm.sh add -D react               # download modules into vendor/
-esm.sh tidy                       # clean up and optimize the import map
-```
-
-Options: `--no-prompt` (use this in scripts and agents), `--no-sri` (no `integrity`). A `"config": { "cdn": "https://cdn.example.com" }` field in the import map selects another CDN.
-
 ## Query options
 
 | Query                          | Effect |
@@ -134,7 +118,33 @@ import express from "https://esm.sh/express@4";
 
 Node.js and Bun cannot import from esm.sh URLs.
 
-## Purge a bad build
+## Using CLI
+
+Install the `esm.sh` CLI:
+
+```sh
+curl -fsSL https://esm.sh/install | bash
+# or: npm install -g esm.sh
+# or: npx esm.sh <command>
+```
+
+### Add imports
+
+Prefer `esm.sh add` to writing import map entries by hand. It resolves exact versions, adds dependencies under `scopes`, and adds `integrity` hashes. It edits the closest `index.html`, or creates one if there is none.
+
+```sh
+esm.sh add react                  # latest version
+esm.sh add react@19               # semver range
+esm.sh add react@19.2.4           # exact version
+esm.sh add react/jsx-runtime      # a sub-module
+esm.sh add --all react            # all sub-modules of the package
+esm.sh add -D react               # download modules into vendor/
+esm.sh tidy                       # clean up and optimize the import map
+```
+
+Options: `--no-prompt` (use this in scripts and agents), `--no-sri` (no `integrity`). A `"config": { "cdn": "https://cdn.example.com" }` field in the import map selects another CDN.
+
+### Purge a bad build
 
 ```sh
 esm.sh login
