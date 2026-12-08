@@ -324,6 +324,23 @@ func TestRouterModuleResponses(t *testing.T) {
 		}
 	})
 
+	t.Run("commonjs build with exports query", func(t *testing.T) {
+		const buildPath = "/cjs-stored-test@1.0.0/es2022/cjs-stored-test.mjs"
+		const code = "export default { answer: 42 };"
+		defer cacheLRU.Remove(buildPath)
+		if err := NewBuildMetaDB(fs).Put(buildPath, encodeBuildMeta(&BuildMeta{CJS: true, ExportDefault: true})); err != nil {
+			t.Fatal(err)
+		}
+		if err := fs.Put("modules"+buildPath, strings.NewReader(code)); err != nil {
+			t.Fatal(err)
+		}
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, httptest.NewRequest("GET", "http://localhost"+buildPath+"?exports=answer", nil))
+		if res.Code != 200 || res.Body.String() != code {
+			t.Fatalf("HTTP %d: %s", res.Code, res.Body.String())
+		}
+	})
+
 	t.Run("transform filename cache", func(t *testing.T) {
 		options := TransformOptions{Lang: "ts", Code: "export const answer: number = 42;", Target: "esnext", ImportMapRaw: json.RawMessage(`{}`), SourceMap: "external"}
 		for _, filename := range []string{"", "first.ts", "second.ts", "first.ts"} {
@@ -598,8 +615,6 @@ func TestRouterCacheRegressions(t *testing.T) {
 						if version == "@1.0.0" {
 							status = 301
 						}
-					} else if method == "HEAD" && query == "" {
-						status = 204
 					}
 					if res.Code != status {
 						t.Fatalf("%s %s%s: HTTP %d, want %d: %s", method, version, query, res.Code, status, res.Body.String())

@@ -243,3 +243,41 @@ func TestAuthInfoJSONMigration(t *testing.T) {
 		t.Fatal("unexpected token records after migration and update", err)
 	}
 }
+
+func TestDeployChecksBeforeReserve(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a read-only directory")
+	}
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(201)
+		io.WriteString(w, `{"appId":"test-user-blog"}`)
+	}))
+	defer srv.Close()
+	origin := fmt.Sprintf("http://localhost:%d", srv.Listener.Addr().(*net.TCPAddr).Port)
+	home, site := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if _, err := authToken(origin, "test-session"); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{"index.html": "<html></html>", "notes.xyz": "", ".env": ""} {
+		if err := os.WriteFile(filepath.Join(site, name), []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(site, 0555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(site, 0755) })
+	cmd := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", "deploy", site)
+	cmd.Env = append(os.Environ(), "ESM_CLI_COMMAND_TEST=1", "ESM_SH_ORIGIN="+origin)
+	output, err := cmd.CombinedOutput()
+	if err == nil || requests.Load() != 0 {
+		t.Fatalf("expected a local failure before the reservation: %s (%v, %d requests)", output, err, requests.Load())
+	}
+	if !bytes.Contains(output, []byte("Skipped unsupported files or symlinks: notes.xyz\n")) {
+		t.Fatalf("missing skipped files warning: %s", output)
+	}
+}

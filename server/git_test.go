@@ -95,7 +95,7 @@ func TestListRepoRefsPeelsTags(t *testing.T) {
 func TestGhInstall(t *testing.T) {
 	dir := filepath.Join(os.TempDir(), rand.Hex.String(8))
 	defer os.RemoveAll(dir)
-	err := ghInstall(dir, "esm-dev/esm.sh", "main")
+	err := ghInstallContext(context.Background(), dir, "esm-dev/esm.sh", "main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,18 +163,18 @@ func TestGhInstallLimits(t *testing.T) {
 			})
 			wd := filepath.Join(t.TempDir(), "install")
 			repo := "owner/" + test.name
-			err := ghInstall(wd, repo, "main")
+			err := ghInstallContext(context.Background(), wd, repo, "main")
 			if test.tooLarge {
 				if err != errRepoTooLarge || err.Error() != "repo is too large" {
 					t.Fatalf("expected repo size error, got %v", err)
 				}
-				if err := ghInstall(wd, strings.ToUpper(repo), "main"); err != errRepoTooLarge {
+				if err := ghInstallContext(context.Background(), wd, strings.ToUpper(repo), "main"); err != errRepoTooLarge {
 					t.Fatalf("expected recorded repo size error, got %v", err)
 				}
 				if requests != 1 {
 					t.Fatalf("recorded repo was fetched again: %d requests", requests)
 				}
-				if err := ghInstall(filepath.Join(t.TempDir(), "other"), repo, "another-tag"); err != nil {
+				if err := ghInstallContext(context.Background(), filepath.Join(t.TempDir(), "other"), repo, "another-tag"); err != nil {
 					t.Fatalf("oversized ref blocked another ref: %v", err)
 				}
 				if requests != 2 {

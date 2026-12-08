@@ -4,7 +4,7 @@ Welcome, and thank you for taking time in contributing to esm.sh project!
 
 ## Development Setup
 
-You will need [Golang](https://golang.org/)(1.22+) and [Deno](https://deno.land)(1.45+) installed on a macOS or Linux-based machine.
+You will need [Golang](https://golang.org/)(1.26+) and [Deno](https://deno.land)(1.45+) installed on a macOS or Linux-based machine.
 
 1. Fork this repository to your own GitHub account.
 2. Clone the repository to your local device.
@@ -12,7 +12,7 @@ You will need [Golang](https://golang.org/)(1.22+) and [Deno](https://deno.land)
 4. Change code then run tests
 5. Push your branch to GitHub after **all tests passed**.
 6. Make a [pull request](https://github.com/esm-dev/esm.sh/pulls).
-7. Merge to master branch by our maintainers.
+7. Merge to main branch by our maintainers.
 
 ## Configration
 

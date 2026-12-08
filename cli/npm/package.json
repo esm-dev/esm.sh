@@ -7,6 +7,10 @@
     "url": "git+https://github.com/esm-dev/esm.sh.git"
   },
   "license": "MIT",
+  "files": [
+    "bin",
+    "install.mjs"
+  ],
   "bin": {
     "esm.sh": "bin/esm.sh"
   },

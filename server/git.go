@@ -89,10 +89,6 @@ func listGhRepoRefsContext(ctx context.Context, repo string) (refs []GitRef, err
 	})
 }
 
-func ghInstall(wd, name, tag string) (err error) {
-	return ghInstallContext(context.Background(), wd, name, tag)
-}
-
 func ghInstallContext(ctx context.Context, wd, name, tag string) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err

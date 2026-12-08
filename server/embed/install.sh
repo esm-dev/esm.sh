@@ -31,7 +31,7 @@ if [ ! -d "$bin_dir" ]; then
 fi
 
 curl --fail --location --progress-bar --output "$exe_path.gz" "$dl_url"
-tar -xzf "$exe_path.gz" -C "$bin_dir"
+gunzip -c "$exe_path.gz" > "$exe_path"
 chmod +x "$exe_path"
 rm "$exe_path.gz"
 

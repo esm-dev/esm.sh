@@ -541,7 +541,7 @@ export * from "https://example.com//types.d.ts";`,
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = parseDts(content, new(bytes.Buffer), func(specifier string, kind TsImportKind, position int) (string, error) {
+		err = parseDts(content, new(bytes.Buffer), func(specifier string, kind TsImportKind) (string, error) {
 			if isHttpSpecifier(specifier) {
 				if specifier != "https://example.com//types.d.ts" {
 					t.Errorf("remote URL changed: %s", specifier)

@@ -229,8 +229,8 @@ func TestResolveVersionByTime(t *testing.T) {
 
 func TestResolveVersionByTimeHighestVersion(t *testing.T) {
 	metadata := &PackageMetadata{
-		Time:     map[string]string{"3.3.13": "2023-12-19T10:13:56.132Z", "2.7.16": "2023-12-24T15:02:21.257Z"},
-		Versions: map[string]PackageJSONRaw{"3.3.13": {}, "2.7.16": {}},
+		Time:     map[string]string{"3.3.13": "2023-12-19T10:13:56.132Z", "2.7.16": "2023-12-24T15:02:21.257Z", "4.0.0-0": "2023-12-20T00:00:00Z"},
+		Versions: map[string]PackageJSONRaw{"3.3.13": {}, "2.7.16": {}, "4.0.0-0": {}},
 	}
 	got, err := ResolveVersionByTime(metadata, time.Date(2023, 12, 25, 0, 0, 0, 0, time.UTC))
 	if err != nil || got != "3.3.13" {

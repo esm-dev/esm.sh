@@ -2,10 +2,10 @@
 FROM golang:1.27-alpine AS builder
 
 WORKDIR /tmp/esm.sh
-COPY internal/ ./internal/
-COPY server/ ./server/
 COPY go.mod go.sum ./
 RUN go mod download
+COPY internal/ ./internal/
+COPY server/ ./server/
 
 ARG TARGETARCH
 RUN set -eu; \

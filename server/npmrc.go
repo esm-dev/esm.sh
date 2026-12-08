@@ -202,7 +202,10 @@ RETRY:
 			return nil, nil, err
 		}
 		if metadata, ok := packumentCache.Get(packumentKey); ok {
-			return metadata, nil, nil
+			// [warning] a cached packument may miss a version published just now, fetch it again
+			if _, found := metadata.Versions[version]; found || !npm.IsExactVersion(version) {
+				return metadata, nil, nil
+			}
 		}
 	}
 	regUrlStr += pkgName
@@ -248,11 +251,16 @@ RETRY:
 	}
 
 	if res.StatusCode == 429 && reg.BackupRegistry != "" && !useBackup {
+		res.Body.Close()
 		reg.hitRateLimit()
 		goto RETRY
 	}
 
 	if res.StatusCode != 200 {
+		// [warning] a lagging backup mirror is not the source of truth, its status must not drop a stale resolution
+		if useBackup {
+			return nil, nil, fmt.Errorf("%s: %s", regUrl.Hostname(), res.Status)
+		}
 		return nil, nil, &npmRegistryError{res.StatusCode, fmt.Sprintf("%s: %s", regUrl.Hostname(), res.Status)}
 	}
 
@@ -414,12 +422,7 @@ func invalidateDistTagCacheIfNewer(pkgName string, version string) {
 	deleteCacheItem(key)
 	npmResolutionEpoch(pkgName).Add(1)
 	npmResolutions.Remove(DefaultNpmRC().resolutionKey(pkgName, "latest"))
-	deleteCacheItem("404:" + pkgName + "@latest")
 	negativeCache.delete("404:"+DefaultNpmRC().getRegistryByPackageName(pkgName).Registry+pkgName+"@latest", false)
-}
-
-func (npmrc *NpmRC) getPackageInfoByDate(pkgName string, targetDate time.Time) (packageJson *npm.PackageJSON, err error) {
-	return npmrc.getPackageInfoByDateContext(context.Background(), pkgName, targetDate)
 }
 
 func (npmrc *NpmRC) getPackageInfoByDateContext(ctx context.Context, pkgName string, targetDate time.Time) (packageJson *npm.PackageJSON, err error) {
@@ -486,9 +489,6 @@ func (npmrc *NpmRC) installPackageOnce(ctx context.Context, pkg npm.Package) (pa
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if message := npmrc.getCachedPackageNotFound(pkg); message != "" {
-		return nil, errors.New(message)
-	}
 	defer useNpmPackage(ctx, pkg.String())()
 	finalDir := filepath.Join(npmrc.StoreDir(), pkg.String())
 	packageJsonPath := filepath.Join(finalDir, "node_modules", pkg.Name, "package.json")
@@ -498,6 +498,9 @@ func (npmrc *NpmRC) installPackageOnce(ctx context.Context, pkg npm.Package) (pa
 	if utils.ParseJSONFile(packageJsonPath, &raw) == nil {
 		packageJson = raw.ToNpmPackage()
 		return
+	}
+	if message := npmrc.getCachedPackageNotFound(pkg); message != "" {
+		return nil, errors.New(message)
 	}
 
 	// only one installation process is allowed at the same time for the same package
@@ -652,7 +655,8 @@ func (npmrc *NpmRC) installDependenciesContext(ctx context.Context, wd string, p
 	// [warning] a dependency tree can be huge, cap the parallel registry requests and downloads
 	sema := make(chan struct{}, 16)
 	setErr := func(err error) {
-		if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		// [warning] a registry timeout is a real error, ignore an error only after the install is canceled
+		if err == nil || ctx.Err() != nil {
 			return
 		}
 		mu.Lock()
@@ -964,6 +968,7 @@ RETRY:
 			return
 		}
 		useBackup = true
+		res.Body.Close()
 		reg.hitRateLimit()
 		goto RETRY
 	}
@@ -984,10 +989,6 @@ RETRY:
 		os.RemoveAll(installDir)
 	}
 	return
-}
-
-func extractPackageTarball(installDir string, pkgName string, tarball io.Reader) (err error) {
-	return extractPackageTarballContext(context.Background(), installDir, pkgName, tarball)
 }
 
 func extractPackageTarballContext(ctx context.Context, installDir string, pkgName string, tarball io.Reader) (err error) {

@@ -121,13 +121,6 @@ func deleteCacheItemsWithPrefix(prefix string) (deletedKeys []string) {
 }
 
 func withCache[T any](key string, cacheTtl time.Duration, fetch func() (data T, aliasKey string, err error)) (data T, err error) {
-	return withCacheContext(context.Background(), key, cacheTtl, fetch)
-}
-
-func withCacheContext[T any](ctx context.Context, key string, cacheTtl time.Duration, fetch func() (data T, aliasKey string, err error)) (data T, err error) {
-	if err = ctx.Err(); err != nil {
-		return
-	}
 	if cacheTtl == 0 {
 		data, _, err = fetch()
 		return
@@ -141,19 +134,14 @@ func withCacheContext[T any](ctx context.Context, key string, cacheTtl time.Dura
 		}
 	}
 
-	unlock, err := cacheMutex.LockContext(ctx, key)
-	if err != nil {
-		return data, err
-	}
+	unlock := cacheMutex.Lock(key)
 	defer unlock()
 
 	// check cache store again after get lock
-	if cacheTtl > time.Millisecond {
-		if v, ok := cacheStore.Load(key); ok {
-			item := v.(*cacheItem)
-			if item.exp >= time.Now().UnixMilli() {
-				return item.data.(T), nil
-			}
+	if v, ok := cacheStore.Load(key); ok {
+		item := v.(*cacheItem)
+		if item.exp >= time.Now().UnixMilli() {
+			return item.data.(T), nil
 		}
 	}
 

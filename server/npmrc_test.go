@@ -837,7 +837,7 @@ func TestExtractPackageTarball(t *testing.T) {
 	gw.Close()
 
 	// Call extractPackageTarball with the malicious tarball
-	if err := extractPackageTarball(installDir, "test-package", bytes.NewReader(buf.Bytes())); err != nil {
+	if err := extractPackageTarballContext(context.Background(), installDir, "test-package", bytes.NewReader(buf.Bytes())); err != nil {
 		t.Errorf("extractPackageTarball returned error: %v", err)
 	}
 	if !existsFile(filepath.Join(installDir, "node_modules", "test-package", "index.js")) {
@@ -855,7 +855,7 @@ func TestExtractPackageTarball(t *testing.T) {
 }
 
 func TestExtractPackageTarballRejectsEscapingPackageName(t *testing.T) {
-	if err := extractPackageTarball(t.TempDir(), "../escape", bytes.NewReader(nil)); err == nil {
+	if err := extractPackageTarballContext(context.Background(), t.TempDir(), "../escape", bytes.NewReader(nil)); err == nil {
 		t.Fatal("expected an invalid package name error")
 	}
 }
@@ -887,7 +887,7 @@ func TestExtractPackageTarballWillNotWriteThroughSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := extractPackageTarball(installDir, "test-package", bytes.NewReader(buf.Bytes())); err == nil {
+	if err := extractPackageTarballContext(context.Background(), installDir, "test-package", bytes.NewReader(buf.Bytes())); err == nil {
 		t.Fatal("expected extraction through a symlink to fail")
 	}
 	if existsFile(filepath.Join(destination, "index.js")) {
@@ -1160,7 +1160,7 @@ func TestExtractPackageTarballEntryLimit(t *testing.T) {
 	}
 	tw.Close()
 	gz.Close()
-	if err := extractPackageTarball(t.TempDir(), "many-files", &buf); !errors.Is(err, errPackageTooLarge) {
+	if err := extractPackageTarballContext(context.Background(), t.TempDir(), "many-files", &buf); !errors.Is(err, errPackageTooLarge) {
 		t.Fatalf("expected %v, got %v", errPackageTooLarge, err)
 	}
 }
@@ -1248,7 +1248,7 @@ func TestPackumentCache(t *testing.T) {
 			var p *npm.PackageJSON
 			var err error
 			if version == "date" {
-				p, err = npmrc.getPackageInfoByDate("packument-test", time.Date(2021, 6, 1, 0, 0, 0, 0, time.UTC))
+				p, err = npmrc.getPackageInfoByDateContext(context.Background(), "packument-test", time.Date(2021, 6, 1, 0, 0, 0, 0, time.UTC))
 			} else {
 				p, err = npmrc.getPackageInfo("packument-test", version)
 			}
@@ -1265,5 +1265,35 @@ func TestPackumentCache(t *testing.T) {
 	}
 	if n := requests.Load(); n != 1 {
 		t.Fatalf("packument fetched %d times, want once", n)
+	}
+}
+
+func TestPackumentCacheMissesNewVersion(t *testing.T) {
+	var published atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/packument-new" {
+			w.WriteHeader(404)
+			return
+		}
+		versions := `"1.0.0":{"name":"packument-new","version":"1.0.0"}`
+		if published.Load() {
+			versions += `,"2.0.0":{"name":"packument-new","version":"2.0.0"}`
+		}
+		w.Write([]byte(`{"dist-tags":{"latest":"1.0.0"},"versions":{` + versions + `}}`))
+	}))
+	defer srv.Close()
+	reg := &NpmRegistry{NpmRegistryConfig: NpmRegistryConfig{Registry: srv.URL + "/"}}
+	npmrc := &NpmRC{globalRegistry: reg}
+	t.Cleanup(func() {
+		deleteCacheItemsWithPrefix("npm:packument-new@")
+		deleteCacheItemsWithPrefix(reg.Registry)
+		packumentCache.Remove(reg.Registry + "packument-new")
+	})
+	if p, err := npmrc.getPackageInfo("packument-new", "^1"); err != nil || p.Version != "1.0.0" {
+		t.Fatalf("^1 resolved to %v, %v", p, err)
+	}
+	published.Store(true)
+	if p, err := npmrc.getPackageInfo("packument-new", "2.0.0"); err != nil || p.Version != "2.0.0" {
+		t.Fatalf("2.0.0 resolved to %v, %v", p, err)
 	}
 }

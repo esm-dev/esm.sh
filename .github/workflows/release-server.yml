@@ -26,7 +26,6 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Login to GHCR
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -80,7 +79,15 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Extract Release Note
-        run: echo "console.log(require('fs').readFileSync('CHANGELOG-SERVER.md','utf8').split('## ')[1].slice('${{ github.ref_name }}'.length).trim())" | node > release-note.txt
+        run: |
+          node -e '
+            const [head, ...body] = require("fs").readFileSync("CHANGELOG-SERVER.md", "utf8").split("\n## ")[1].split("\n")
+            if (head.trim() !== process.env.GITHUB_REF_NAME) {
+              console.error(`CHANGELOG-SERVER.md starts with "## ${head.trim()}", expected "## ${process.env.GITHUB_REF_NAME}"`)
+              process.exit(1)
+            }
+            console.log(body.join("\n").trim())
+          ' > release-note.txt
 
       - name: Release
         uses: softprops/action-gh-release@v2

@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Masterminds/semver/v3"
 	"github.com/esm-dev/esm.sh/internal/nodejs"
 	"github.com/esm-dev/esm.sh/internal/npm"
 	esbuild "github.com/ije/esbuild-internal/api"
@@ -466,18 +467,26 @@ func (ctx *BuildContext) resolveEntry(esm EsmPath) (entry BuildEntry) {
 	// resolve types from `typesVersions` field if it's defined
 	// see https://www.typescriptlang.org/docs/handbook/declaration-files/publishing.html#version-selection-with-typesversions
 	if typesVersions := pkgJson.TypesVersions; len(typesVersions) > 0 && entry.types != "" {
-		versions := make(sort.StringSlice, len(typesVersions))
-		i := 0
+		// pick the range of the newest TypeScript: the highest `>=x.y`, or `*`
+		var latest string
+		var latestTS *semver.Version
 		for c := range typesVersions {
 			if strings.HasPrefix(c, ">") {
-				versions[i] = c
-				i++
+				// [warning] compare as versions, ">=4.10" is lower than ">=4.9" as a string
+				v, err := semver.NewVersion(strings.TrimSpace(strings.TrimLeft(c, ">=")))
+				if err != nil {
+					v = semver.New(0, 0, 0, "", "")
+				}
+				if latestTS == nil || v.GreaterThan(latestTS) || (v.Equal(latestTS) && c > latest) {
+					latest, latestTS = c, v
+				}
 			}
 		}
-		versions = versions[:i]
-		if versions.Len() > 0 {
-			versions.Sort()
-			latestVersion := typesVersions[versions[versions.Len()-1]]
+		if _, ok := typesVersions["*"]; ok && latest == "" {
+			latest = "*"
+		}
+		if latest != "" {
+			latestVersion := typesVersions[latest]
 			if mapping, ok := latestVersion.(map[string]any); ok {
 				var paths any
 				var matched bool
@@ -616,8 +625,6 @@ func (ctx *BuildContext) finalizeBuildEntry(entry *BuildEntry) {
 		} else if !ctx.existsPkgFile(entry.types) {
 			entry.types = ""
 		}
-	} else if ext := path.Ext(entry.main); ext == ".mts" || ext == ".ts" || ext == ".tsx" || ext == ".cts" {
-		// entry.types = strings.TrimSuffix(entry.main, ext) + ".d" + strings.TrimSuffix(ext,"x")
 	}
 }
 

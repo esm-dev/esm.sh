@@ -196,7 +196,7 @@ func websiteHTML(source []byte, page string, version int, fallback bool) []byte 
 	return out.Bytes()
 }
 
-func ServeFiles(w http.ResponseWriter, r *http.Request, files map[string][]byte, version int, pinned bool, fallback string, build func(context.Context, string) ([]byte, error)) {
+func ServeFiles(w http.ResponseWriter, r *http.Request, files map[string][]byte, version int, pinned bool, build func(context.Context, string) ([]byte, error)) {
 	var err error
 	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 	if name == "" {
@@ -218,22 +218,17 @@ func ServeFiles(w http.ResponseWriter, r *http.Request, files map[string][]byte,
 	}
 	status := 200
 	if !ok {
-		if file, found := files[strings.TrimPrefix(fallback, "/")]; fallback != "" && found {
-			name = strings.TrimPrefix(fallback, "/")
-			data = file
-		} else {
-			status = 404
-			name = "404.html"
+		status = 404
+		name = "404.html"
+		data = files[name]
+		if data == nil {
+			WriteStatus(w, 404, "not found")
+			return
+		}
+		if string(bytes.TrimSpace(data)) == "@index.html" {
+			name = "index.html"
 			data = files[name]
-			if data == nil {
-				WriteStatus(w, 404, "not found")
-				return
-			}
-			if string(bytes.TrimSpace(data)) == "@index.html" {
-				name = "index.html"
-				data = files[name]
-				status = 200
-			}
+			status = 200
 		}
 	}
 	ext := path.Ext(name)

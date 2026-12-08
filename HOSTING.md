@@ -97,7 +97,7 @@ curl -H "Authorization: Bearer $SESSION" -H "Content-Type: application/gzip" \
 
 ## Run the Server Locally
 
-You will need [Go](https://golang.org/dl) 1.25+ to compile and run the server.
+You will need [Go](https://golang.org/dl) 1.26+ to compile and run the server.
 
 ```bash
 go run server/esmd/main.go --config=config.json
@@ -163,7 +163,7 @@ Available environment variables:
 - `CLOUDFLARE_API_TOKEN`: The Cloudflare API token with Cache Purge permission. Both Cloudflare settings are required to enable edge purging.
 - `SOURCEMAP`: Generate source map for built JS/CSS files, default is `true`.
 - `STORAGE_TYPE`: The storage type, available values are ["fs", "s3"], default is "fs".
-- `STORAGE_ENDPOINT`: The storage endpoint, default is "~/.esmd/storage".
+- `STORAGE_ENDPOINT`: The storage endpoint, default is "{workDir}/storage".
 - `STORAGE_REGION`: The region for S3 storage.
 - `STORAGE_ACCESS_KEY_ID`: The access key for S3 storage.
 - `STORAGE_SECRET_ACCESS_KEY`: The secret key for S3 storage.

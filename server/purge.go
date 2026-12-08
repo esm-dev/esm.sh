@@ -76,7 +76,6 @@ func purgePackageCache(npmrc *NpmRC, metaDB *BuildMetaDB, esmStorage storage.Sto
 	registry := npmrc.getRegistryByPackageName(esmPath.PkgName).Registry
 	prefixes := []string{
 		"npm:" + esmPath.PkgName + "@",
-		"404:" + esmPath.PkgName + "@",
 		registry + esmPath.PkgName + "@",
 	}
 	if esmPath.GhPrefix {

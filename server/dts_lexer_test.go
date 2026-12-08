@@ -72,7 +72,7 @@ import ReactDOM = { client: import('https://esm.sh/react-dom@1.0.0/client.d.ts')
 `
 
 	buf := bytes.NewBuffer(nil)
-	err := parseDts(bytes.NewReader([]byte(rawDts)), buf, func(name string, kind TsImportKind, position int) (string, error) {
+	err := parseDts(bytes.NewReader([]byte(rawDts)), buf, func(name string, kind TsImportKind) (string, error) {
 		if kind == TsImportDecl || kind == TsImportCall {
 			if name == "react" || name == "react-dom" {
 				return fmt.Sprintf("https://esm.sh/@types/%s@1.0.0/index.d.ts", name), nil
@@ -116,7 +116,7 @@ type Slash = "\\"; export * from "/resolved/slash";
 `
 
 	buf := bytes.NewBuffer(nil)
-	err := parseDts(bytes.NewBufferString(rawDts), buf, func(specifier string, kind TsImportKind, position int) (string, error) {
+	err := parseDts(bytes.NewBufferString(rawDts), buf, func(specifier string, kind TsImportKind) (string, error) {
 		return "/resolved/" + specifier, nil
 	})
 	if err != nil {
@@ -130,7 +130,7 @@ type Slash = "\\"; export * from "/resolved/slash";
 func TestDtsWalkerResolveError(t *testing.T) {
 	want := errors.New("resolution failed")
 	buf := bytes.NewBuffer(nil)
-	err := parseDts(bytes.NewBufferString(`type T = import("bad").A | import("good").B;`), buf, func(specifier string, kind TsImportKind, position int) (string, error) {
+	err := parseDts(bytes.NewBufferString(`type T = import("bad").A | import("good").B;`), buf, func(specifier string, kind TsImportKind) (string, error) {
 		if specifier == "bad" {
 			return "", want
 		}
@@ -147,7 +147,7 @@ func TestDtsWalkerBOMAndLongLine(t *testing.T) {
 	expectedDts := "import x from \"/resolved/pkg\";\ntype Long = \"" + long + "\";\nexport * from \"/resolved/./a\";\n"
 
 	buf := bytes.NewBuffer(nil)
-	err := parseDts(bytes.NewBufferString(rawDts), buf, func(specifier string, kind TsImportKind, position int) (string, error) {
+	err := parseDts(bytes.NewBufferString(rawDts), buf, func(specifier string, kind TsImportKind) (string, error) {
 		return "/resolved/" + specifier, nil
 	})
 	if err != nil {
@@ -190,7 +190,7 @@ import {
 } from "/resolved/z";
 `
 	buf := bytes.NewBuffer(nil)
-	err := parseDts(bytes.NewBufferString(rawDts), buf, func(specifier string, kind TsImportKind, position int) (string, error) {
+	err := parseDts(bytes.NewBufferString(rawDts), buf, func(specifier string, kind TsImportKind) (string, error) {
 		return "/resolved/" + specifier, nil
 	})
 	if err != nil {
@@ -198,5 +198,21 @@ import {
 	}
 	if buf.String() != expectedDts {
 		t.Fatalf("transformed dts not match, want:\n%s\ngot:\n%s", expectedDts, buf.String())
+	}
+}
+
+func TestParseDtsInlineComment(t *testing.T) {
+	for raw, want := range map[string]string{
+		`import a from "a"; /* c */ import b from "b";`:                `import a from "A"; /* c */ import b from "B";`,
+		`export type X = 1; /** doc */ /* c */ export { y } from "y";`: `export type X = 1; /** doc */ /* c */ export { y } from "Y";`,
+		`const x = 1; /* open`:                                         `const x = 1; /* open`,
+	} {
+		buf := bytes.NewBuffer(nil)
+		err := parseDts(bytes.NewBufferString(raw), buf, func(specifier string, kind TsImportKind) (string, error) {
+			return strings.ToUpper(specifier), nil
+		})
+		if got := strings.TrimSpace(buf.String()); err != nil || got != want {
+			t.Errorf("parseDts(%q) = %q, %v; want %q", raw, got, err, want)
+		}
 	}
 }

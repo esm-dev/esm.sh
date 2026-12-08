@@ -75,7 +75,7 @@ func TestWebsiteDeployment(t *testing.T) {
 	if err := json.Unmarshal(reserve.Body.Bytes(), &site); reserve.Code != 201 || err != nil || site.AppID != "git-user42-docsv2" {
 		t.Fatal(reserve.Body.String(), err)
 	}
-	if res := call("POST", "/deploy?name=docsv2", token(42), nil); res.Code != 409 {
+	if res := call("POST", "/deploy?name=docsv2", token(42), nil); res.Code != 201 || res.Body.String() != reserve.Body.String() {
 		t.Fatal(res.Code, res.Body)
 	}
 	res := call("POST", "/deploy", token(7), nil)

@@ -66,8 +66,8 @@
   "storage": {
     // storage type, supported types are ["fs", "s3"], default is "fs".
     "type": "fs",
-    // storage endpoint, default is "~/.esmd/storage".
-    "endpoint": "~/.esmd/storage",
+    // storage endpoint, default is "{workDir}/storage". "~" is not expanded, use a full path.
+    "endpoint": "",
     // s3 storage region.
     "region": "",
     // s3 storage access key id.
@@ -93,11 +93,11 @@
     ]
   },
 
-  // The work directory for the build system, default is "~/.esmd".
-  "workDir": "~/.esmd",
+  // The work directory for the build system, default is "$HOME/.esmd". "~" is not expanded, use a full path.
+  "workDir": "",
 
-  // The log directory, default is "~/.esmd/log".
-  "logDir": "~/.esmd/log",
+  // The log directory, default is "{workDir}/log".
+  "logDir": "",
 
   // The log level, available values are ["debug", "info", "warn", "error"], default is "info".
   "logLevel": "info",
@@ -109,12 +109,14 @@
   // The cache TTL for npm packages query, default is 600 seconds (10 minutes).
   "npmQueryCacheTTL": 600,
 
+  // The idle TTL for local npm packages, default is 86400 seconds (1 day).
   "npmStoreTTL": 86400,
 
   // The global npm registry, default is "https://registry.npmjs.org/".
   "npmRegistry": "https://registry.npmjs.org/",
 
   // When the global npm registry is not available, the server will try to use the backup registry to download the package.
+  // The npm token (or user and password) is sent to the backup registry too, use a mirror you trust.
   "npmBackupRegistry": "",
 
   // The npm access token for the global npm registry, default is empty.

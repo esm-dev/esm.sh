@@ -70,6 +70,29 @@ func TestWebsiteIDCollisions(t *testing.T) {
 	}
 }
 
+func TestWebsiteNamedReserveOwner(t *testing.T) {
+	store, _, logger := newPurgeTestEnv(t)
+	db, err := openWebsiteDB(t.TempDir(), store, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.close()
+	for range 2 {
+		if id, err := db.reserve(42, "user", "blog"); err != nil || id != "user-blog" {
+			t.Fatal(id, err)
+		}
+	}
+	if _, err := db.reserve(43, "user", "blog"); !errors.Is(err, errWebsiteNameTaken) {
+		t.Fatal(err)
+	}
+	db.db.View(func(tx *bolt.Tx) error {
+		if count := tx.Bucket(websiteMeta).Get([]byte("42")); len(count) != 1 || count[0] != 1 {
+			t.Fatalf("quota counted %v", count)
+		}
+		return nil
+	})
+}
+
 type websiteBackupStore struct {
 	storage.Storage
 	put func(context.Context, string, io.Reader) error

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -138,7 +137,15 @@ func configuredCDNOrigin() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return cmp.Or(normalizeOrigin(settings["cdn"]), importmap.DefaultCDNOrigin), nil
+	cdn := settings["cdn"]
+	if cdn == "" {
+		return importmap.DefaultCDNOrigin, nil
+	}
+	origin := normalizeOrigin(cdn)
+	if origin == "" {
+		return "", fmt.Errorf("invalid cdn %q in the CLI config, run `esm.sh config set cdn <origin>` to fix it", cdn)
+	}
+	return origin, nil
 }
 
 func setImportMapDefaultCDN(im *importmap.ImportMap) error {

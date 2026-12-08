@@ -83,9 +83,6 @@ func Start() {
 	}
 	go negativeCache.gc(time.Now())
 
-	// the default transport keeps only 2 idle connections per host, too few for parallel registry fetches
-	http.DefaultTransport.(*http.Transport).MaxIdleConnsPerHost = 64
-
 	startTime := time.Now()
 	npmStore = &npmPackageStore{dir: DefaultNpmRC().StoreDir(), logger: logger}
 	go func() {

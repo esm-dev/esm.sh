@@ -80,7 +80,7 @@ func tidy(noSRI bool) (err error) {
 						break
 					}
 				}
-				if typeAttr == "importmap" {
+				if strings.EqualFold(typeAttr, "importmap") {
 					buf.Write(tokenizer.Raw())
 					var prevImportMap *importmap.ImportMap
 					if tokenizer.Next() == html.TextToken {
@@ -149,6 +149,6 @@ func tidy(noSRI bool) (err error) {
 	if err != nil {
 		return
 	}
-	err = os.WriteFile(indexHtml, buf.Bytes(), fi.Mode())
+	err = replaceFileAt(indexHtml, buf.Bytes(), fi.Mode().Perm())
 	return
 }

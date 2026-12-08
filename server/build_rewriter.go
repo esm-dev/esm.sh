@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 )
 
 var (
@@ -19,7 +20,7 @@ func (ctx *BuildContext) rewriteJS(in []byte) (out []byte, dropSourceMap bool) {
 	case "axios", "cross-fetch", "whatwg-fetch":
 		if ctx.isDenoTarget() {
 			xhr := []byte("\nimport \"https://deno.land/x/xhr@0.3.0/mod.ts\";")
-			return concatBytes(in, xhr), false
+			return slices.Concat(in, xhr), false
 		}
 
 	case "tailwindcss":

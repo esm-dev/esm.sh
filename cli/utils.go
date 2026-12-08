@@ -63,8 +63,15 @@ func parseCommandFlags(helpMessage string) (args []string, helpFlag bool) {
 	flag.CommandLine.Usage = func() { fmt.Fprint(flag.CommandLine.Output(), helpMessage) }
 	help := flag.Bool("help", false, "Print help message")
 	h := flag.Bool("h", false, "Print help message")
-	flag.CommandLine.Parse(os.Args[2:])
-	return flag.CommandLine.Args(), *help || *h
+	// [warning] the flag package stops at the first argument, parse again to accept flags after it
+	for rest := os.Args[2:]; ; {
+		flag.CommandLine.Parse(rest)
+		if flag.NArg() == 0 {
+			break
+		}
+		args, rest = append(args, flag.Arg(0)), flag.Args()[1:]
+	}
+	return args, *help || *h
 }
 
 func lookupClosestFile(name string) (filename string, exists bool, err error) {
@@ -99,6 +106,10 @@ func replaceFile(root *os.Root, name string, data []byte, mode fs.FileMode) erro
 	}
 	defer root.Remove(tmp)
 	_, err = f.Write(data)
+	if err == nil {
+		// [warning] the create mode is masked by umask, set it again to keep the original mode.
+		err = f.Chmod(mode)
+	}
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
@@ -106,4 +117,18 @@ func replaceFile(root *os.Root, name string, data []byte, mode fs.FileMode) erro
 		return err
 	}
 	return root.Rename(tmp, name)
+}
+
+// [warning] replace the symlink target, a rename on the link itself would turn it into a regular file.
+func replaceFileAt(filename string, data []byte, mode fs.FileMode) error {
+	real, err := filepath.EvalSymlinks(filename)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(filepath.Dir(real))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return replaceFile(root, filepath.Base(real), data, mode)
 }

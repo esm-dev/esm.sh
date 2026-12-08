@@ -11,6 +11,8 @@ jobs:
     runs-on: ubuntu-latest
 
     strategy:
+      # one failed platform must not cancel the others after some are published
+      fail-fast: false
       matrix:
         include:
           - platform: darwin
@@ -64,7 +66,7 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
 
       - name: Build CLI
-        run: go build -ldflags="-s -w" -o cli/npm/cli_package/bin/esm.sh${{ matrix.ext }} main.go
+        run: go build -ldflags="-s -w -X github.com/esm-dev/esm.sh/cli.VERSION=${{ github.ref_name }}" -o cli/npm/cli_package/bin/esm.sh${{ matrix.ext }} main.go
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
@@ -87,13 +89,59 @@ jobs:
         working-directory: cli/npm/cli_package
 
       - name: Publish Package to NPM
-        run: npm publish --provenance --access public --tag latest
+        run: |
+          name="@esm.sh/cli-${{ matrix.platform }}-${{ matrix.arch }}@${GITHUB_REF_NAME#v}"
+          if npm view "$name" version > /dev/null 2>&1; then
+            echo "$name is already published."
+          else
+            npm publish --provenance --access public --tag latest
+          fi
         working-directory: cli/npm/cli_package
+
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    needs: [build_cli]
+
+    # the esm.sh npm package downloads the binaries from this release, so it is published after it
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Artifact
+        uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: .artifact
+
+      - name: Gzip Artifact
+        run: gzip .artifact/*
+
+      - name: Extract Release Note
+        run: |
+          node -e '
+            const [head, ...body] = require("fs").readFileSync("CHANGELOG-CLI.md", "utf8").split("\n## ")[1].split("\n")
+            if (head.trim() !== process.env.GITHUB_REF_NAME) {
+              console.error(`CHANGELOG-CLI.md starts with "## ${head.trim()}", expected "## ${process.env.GITHUB_REF_NAME}"`)
+              process.exit(1)
+            }
+            console.log(body.join("\n").trim())
+          ' > release-note.txt
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: CLI ${{ github.ref_name }}
+          body_path: release-note.txt
+          files: .artifact/cli-*.gz
 
   publish_to_npm:
     name: Publish package "esm.sh" to NPM
     runs-on: ubuntu-latest
-    needs: [build_cli]
+    needs: [release]
 
     permissions:
       contents: read
@@ -113,34 +161,14 @@ jobs:
         run: echo "const fs=require('fs');fs.writeFileSync('package.json',fs.readFileSync('package.json','utf8').replaceAll('*','${{ github.ref_name }}'.slice(1)),'utf8')" | node
         working-directory: cli/npm
 
+      - name: Copy README
+        run: cp cli/README.md cli/npm/README.md
+
       - name: Publish Package
-        run: npm publish --provenance --access public --tag latest
+        run: |
+          if npm view "esm.sh@${GITHUB_REF_NAME#v}" version > /dev/null 2>&1; then
+            echo "esm.sh@${GITHUB_REF_NAME#v} is already published."
+          else
+            npm publish --provenance --access public --tag latest
+          fi
         working-directory: cli/npm
-
-  release:
-    name: Release
-    runs-on: ubuntu-latest
-    needs: [publish_to_npm]
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Download Artifact
-        uses: actions/download-artifact@v4
-        with:
-          merge-multiple: true
-          path: .artifact
-
-      - name: Gzip Artifact
-        run: gzip .artifact/*
-
-      - name: Extract Release Note
-        run: echo "console.log(require('fs').readFileSync('CHANGELOG-CLI.md','utf8').split('## ')[1].slice('${{ github.ref_name }}'.length).trim())" | node > release-note.txt
-
-      - name: Release
-        uses: softprops/action-gh-release@v2
-        with:
-          name: CLI ${{ github.ref_name }}
-          body_path: release-note.txt
-          files: .artifact/cli-*.gz

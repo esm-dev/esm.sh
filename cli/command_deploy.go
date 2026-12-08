@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
+	"crypto/rand"
 	"errors"
 	"flag"
 	"fmt"
@@ -64,6 +66,13 @@ func deployCommand() error {
 	if err != nil {
 		return err
 	}
+	if n := len(directory.Skipped); n > 0 {
+		more := ""
+		if n > 10 {
+			more = fmt.Sprintf(" and %d more", n-10)
+		}
+		fmt.Fprintf(os.Stderr, "Skipped unsupported files or symlinks: %s%s\n", strings.Join(directory.Skipped[:min(n, 10)], ", "), more)
+	}
 	index := files["index.html"]
 	page, err := website.ParseIndexHTML(index)
 	if err != nil {
@@ -76,7 +85,22 @@ func deployCommand() error {
 		Warning string
 	}
 	if page.AppID == "" {
+		// [warning] run every local check before reserving an ID, each reservation uses the account quota.
 		id := page.LegacyAppID
+		if size+int64(len(page.WithAppID(index, cmp.Or(id, strings.Repeat("x", 63))))-len(index)) > website.MaxSize {
+			return errors.New("website exceeds 50 MiB with appid")
+		}
+		info, err := root.Stat("index.html")
+		if err != nil {
+			return err
+		}
+		probe := ".esm-" + rand.Text()
+		f, err := root.OpenFile(probe, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		f.Close()
+		root.Remove(probe)
 		if id == "" {
 			if err := api.post(endpoint, nil, "", http.StatusCreated, &out); err != nil {
 				return err
@@ -86,15 +110,7 @@ func deployCommand() error {
 				return errors.New("server returned an invalid appid")
 			}
 		}
-		updated := page.WithAppID(index, id)
-		if size+int64(len(updated)-len(index)) > website.MaxSize {
-			return errors.New("website exceeds 50 MiB with appid")
-		}
 		// [warning] preserve the issued ID locally before uploading so a failed deploy can be retried.
-		info, err := root.Stat("index.html")
-		if err != nil {
-			return err
-		}
 		current, err := root.ReadFile("index.html")
 		if err != nil {
 			return err
@@ -102,6 +118,7 @@ func deployCommand() error {
 		if !bytes.Equal(current, index) {
 			return errors.New("index.html changed during deploy")
 		}
+		updated := page.WithAppID(index, id)
 		if err = replaceFile(root, "index.html", updated, info.Mode().Perm()); err != nil {
 			return err
 		}

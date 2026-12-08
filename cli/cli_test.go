@@ -169,7 +169,7 @@ func TestInitTemplates(t *testing.T) {
 						greetingFile = "App." + framework
 						if lang == "js" {
 							w := httptest.NewRecorder()
-							website.ServeFiles(w, httptest.NewRequest("GET", "/?rev=1", nil), map[string][]byte{"index.html": index}, 1, true, "", nil)
+							website.ServeFiles(w, httptest.NewRequest("GET", "/?rev=1", nil), map[string][]byte{"index.html": index}, 1, true, nil)
 							if !strings.Contains(w.Body.String(), `"./App.`+framework+`?rev=1"`) {
 								t.Errorf("saved website does not pin its %s component", framework)
 							}

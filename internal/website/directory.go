@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,13 +15,21 @@ type Directory struct {
 	files    map[string][]byte
 	info     map[string]fs.FileInfo
 	Revision int
+	NoLimits bool
+	Skipped  []string
 }
 
 func (dir *Directory) Read(root *os.Root) (map[string][]byte, int64, error) {
 	files := map[string][]byte{}
 	stats := map[string]fs.FileInfo{}
 	changed := false
+	var skipped []string
 	var size int64
+	maxFiles, maxSize := MaxFiles, int64(MaxSize)
+	if dir.NoLimits {
+		// [warning] the deploy limits must not break the local dev server.
+		maxFiles, maxSize = math.MaxInt, math.MaxInt64>>1
+	}
 	err := fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -32,16 +41,19 @@ func (dir *Directory) Read(root *os.Root) (map[string][]byte, int64, error) {
 			return nil
 		}
 		if !d.Type().IsRegular() || !Supported(name) {
+			if !d.IsDir() {
+				skipped = append(skipped, name)
+			}
 			return nil
 		}
-		if !validName(name) {
+		if !dir.NoLimits && !validName(name) {
 			return fmt.Errorf("invalid website file %q", name)
 		}
 		info, err := d.Info()
 		if err != nil {
 			return err
 		}
-		if len(files) == MaxFiles || info.Size() > MaxSize-size {
+		if len(files) == maxFiles || info.Size() > maxSize-size {
 			return errors.New("website exceeds 100 files or 50 MiB")
 		}
 		stats[name] = info
@@ -56,12 +68,12 @@ func (dir *Directory) Read(root *os.Root) (map[string][]byte, int64, error) {
 			return err
 		}
 		defer f.Close()
-		data, err := io.ReadAll(io.LimitReader(f, MaxSize-size+1))
+		data, err := io.ReadAll(io.LimitReader(f, maxSize-size+1))
 		if err != nil {
 			return err
 		}
 		size += int64(len(data))
-		if size > MaxSize {
+		if size > maxSize {
 			return errors.New("website exceeds 50 MiB")
 		}
 		files[name] = data
@@ -74,6 +86,7 @@ func (dir *Directory) Read(root *os.Root) (map[string][]byte, int64, error) {
 	if !ok {
 		return nil, 0, errors.New("index.html is required")
 	}
+	dir.Skipped = skipped
 	if changed || len(files) != len(dir.files) {
 		dir.Revision++
 		dir.files, dir.info = files, stats
