@@ -64,7 +64,7 @@ myapp/
 - JSX needs `PKG/jsx-runtime` in the import map (`react/jsx-runtime`, `preact/jsx-runtime`).
 - Tailwind CSS: put `@import "tailwindcss";` in any stylesheet and link it. Classes are scanned from the site files.
 
-## Add packages
+## Adding packages
 
 Run `esm.sh add` in the site directory to add packages to the import map in `index.html`. It pins exact versions, adds dependencies under `scopes`, and adds `integrity` hashes.
 
