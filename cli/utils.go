@@ -1,44 +1,53 @@
 package cli
 
 import (
+	"bufio"
+	"crypto/rand"
 	"flag"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
 	"golang.org/x/term"
 )
 
-// termRaw implements the `term.Raw“ interface of github.com/ije/gox
+// termRaw implements term.Raw.
 type termRaw struct {
-	fd int
+	fd    int
+	input *bufio.Reader
 }
 
 func newTermRaw() *termRaw {
 	return &termRaw{
-		fd: int(os.Stdin.Fd()),
+		fd:    int(os.Stdin.Fd()),
+		input: bufio.NewReader(os.Stdin),
 	}
 }
 
 func (t *termRaw) Next() byte {
-	oldState, err := term.MakeRaw(t.fd)
+	if t.input.Buffered() == 0 {
+		oldState, err := term.MakeRaw(t.fd)
+		if err != nil {
+			panic(err)
+		}
+		defer term.Restore(t.fd, oldState)
+	}
+	key, err := t.input.ReadByte()
 	if err != nil {
 		panic(err)
 	}
-	defer term.Restore(t.fd, oldState)
-
-	buf := make([]byte, 3)
-	n, err := os.Stdin.Read(buf)
-	if err != nil {
-		panic(err)
+	if key == '\x1b' && t.input.Buffered() >= 2 {
+		seq, _ := t.input.Peek(2)
+		if seq[0] == '[' || seq[0] == 'O' {
+			key = seq[1]
+			t.input.Discard(2)
+		}
 	}
-
-	// The third byte is the key specific value we are looking for.
-	// See: https://en.wikipedia.org/wiki/ANSI_escape_code
-	if n == 3 {
-		return buf[2]
+	if key == '\n' {
+		return '\r'
 	}
-
-	return buf[0]
+	return key
 }
 
 func (t *termRaw) GetSize() (width int, height int, err error) {
@@ -50,7 +59,8 @@ func (t *termRaw) isTTY() bool {
 }
 
 // parseCommandFlags parses the command flags
-func parseCommandFlags() (args []string, helpFlag bool) {
+func parseCommandFlags(helpMessage string) (args []string, helpFlag bool) {
+	flag.CommandLine.Usage = func() { fmt.Fprint(flag.CommandLine.Output(), helpMessage) }
 	help := flag.Bool("help", false, "Print help message")
 	h := flag.Bool("h", false, "Print help message")
 	flag.CommandLine.Parse(os.Args[2:])
@@ -79,4 +89,21 @@ func lookupClosestFile(name string) (filename string, exists bool, err error) {
 		dir = parent
 	}
 	return filepath.Join(cwd, name), false, nil
+}
+
+func replaceFile(root *os.Root, name string, data []byte, mode fs.FileMode) error {
+	tmp := ".esm-" + rand.Text()
+	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if err != nil {
+		return err
+	}
+	defer root.Remove(tmp)
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return root.Rename(tmp, name)
 }

@@ -1,8 +1,8 @@
 {
-  // The port to listen server on for HTTP requests, default is 80.
+  // The server listens for HTTP requests on this port. The default is 80.
   "port": 80,
 
-  // The port to listen server on for HTTPs requests, default is 0 (disabled). Change to 443 if you want to enable it.
+  // The server listens for HTTPS requests on this port. The default is 0 (disabled). Set it to 443 to enable HTTPS.
   // You don't need to provide a certificate, the server uses ACME protocol to get a free certificate from Let's Encrypt.
   // Note: if you are running the server in a docker container, you need to expose port `443:443`.
   "tlsPort": 0,
@@ -10,6 +10,17 @@
   // The public CDN origin, default is empty (use `http.Request.Host` as the origin).
   // Required when `tlsPort` is enabled; automatic certificates are restricted to this hostname.
   "cdnOrigin": "",
+
+  // Route <appid>.<websiteHost> to the server. The default websiteHost is localhost.
+  "websiteHost": "localhost",
+
+  // GitHub OAuth credentials for website deployment and package purging.
+  "githubClientId": "",
+  "githubClientSecret": "",
+
+  // Cloudflare zone and API token for purging website hosts and package prefixes.
+  "cloudflareZoneId": "",
+  "cloudflareApiToken": "",
 
   // Allowed CORS origins, default is allow all origins.
   // Note: A valid origin must be a valid URL, including the protocol, domain, and port. e.g. "https://example.com".
@@ -99,23 +110,6 @@
   "npmQueryCacheTTL": 600,
 
   "npmStoreTTL": 86400,
-
-  // Cache purge API configuration.
-  "purgeAPI": {
-    // Enable cache purging (`POST /purge`), default is true.
-    // Can also be disabled with the `PURGE_CACHE=false` environment variable.
-    "enable": true,
-
-    // Require GitHub sign-in when both credentials are set. Proof-of-work is still required.
-    // Can also be provided with `PURGE_GITHUB_CLIENT_ID` / `PURGE_GITHUB_CLIENT_SECRET`.
-    "githubClientId": "",
-    "githubClientSecret": "",
-
-    // Purge Cloudflare package prefixes for exact versions when both credentials are set.
-    // Can also be provided with `PURGE_CLOUDFLARE_ZONE_ID` / `PURGE_CLOUDFLARE_API_TOKEN`.
-    "cloudflareZoneId": "",
-    "cloudflareApiToken": ""
-  },
 
   // The global npm registry, default is "https://registry.npmjs.org/".
   "npmRegistry": "https://registry.npmjs.org/",

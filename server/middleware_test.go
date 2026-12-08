@@ -62,6 +62,21 @@ func TestRemoteIPTrustedProxies(t *testing.T) {
 	})
 }
 
+func TestRateClientGroupsIPv6(t *testing.T) {
+	for peer, want := range map[string]string{
+		"[2001:db8:1:2:3::1]:1234":    "2001:db8:1:2::/64",
+		"[2001:db8:1:2:ffff::9]:1234": "2001:db8:1:2::/64",
+		"[::ffff:192.0.2.1]:1234":     "192.0.2.1",
+		"192.0.2.1:1234":              "192.0.2.1",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "http://localhost/", nil)
+		req.RemoteAddr = peer
+		if got := rateClient(req); got != want {
+			t.Fatalf("rateClient(%s) = %q, want %q", peer, got, want)
+		}
+	}
+}
+
 func TestRecoveryDropsCacheHeaders(t *testing.T) {
 	logger := new(log.Logger)
 	logger.SetOutput(io.Discard)

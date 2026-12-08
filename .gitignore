@@ -5,3 +5,4 @@ config.json
 esmd
 .esmd/
 !server/esmd
+myapp/

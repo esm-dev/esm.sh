@@ -319,47 +319,26 @@ The `raw` mode works just like other CDN services, unpkg.com(https://unpkg.com/)
 
 ## Purge Cache
 
-esm.sh builds and caches every module so it can be served instantly and immutably. The [**Cache Purge**
-page](https://esm.sh/purge) refreshes the cache after you publish (or republish) a version:
+Sign in with GitHub, then pass a package specifier to `esm.sh purge`.
 
-- an **exact version** (`react@19.0.0`) drops its artifacts — built modules, type declarations, the local
-  npm store and the resolution cache — so the next request rebuilds it from scratch;
-- a **bare name, dist-tag, range or branch** (`react`, `react@next`, `react@^18`, `gh/user/repo@main`) only
-  refreshes the version resolution: the next request re-resolves and rebuilds only if the version or commit
-  actually moved, otherwise the existing build is reused.
-
-This works like [jsDelivr's purge tool](https://www.jsdelivr.com/tools/purge):
-
-```bash
-# 1. fetch a proof-of-work challenge
-challenge=$(curl -s "https://esm.sh/pow/challenge?scope=purge")
-id=$(echo "$challenge" | jq -r .id)
-salt=$(echo "$challenge" | jq -r .salt)
-difficulty=$(echo "$challenge" | jq -r .difficulty)
-
-# 2. solve it (SHA-256 prefix proof-of-work, takes a moment)
-nonce=0
-prefix=$(printf '0%.0s' $(seq 1 "$difficulty"))
-while ! [[ "$(printf '%s%s' "$salt" "$nonce" | sha256sum)" == "$prefix"* ]]; do
-  nonce=$((nonce + 1))
-done
-
-# 3. purge
-curl -X POST https://esm.sh/purge \
-  -H "content-type: application/json" \
-  -d "{\"url\": \"https://esm.sh/@scope/pkg@1.0.1\", \"challenge\": \"$id\", \"nonce\": \"$nonce\"}"
+```sh
+esm.sh login
+esm.sh purge react@19.0.0
+esm.sh purge @scope/pkg@1.0.1
 ```
 
-You can pass a full URL or a bare specifier (`pkg`, `pkg@version`, `@scope/pkg`, `gh/user/repo@ref`); the
-JSON response reports the resolved package/version, the removed artifacts and resolution keys, and a URL to
-trigger the next request. The bare-name URL follows the new version right after a refresh, no need to wait
-out the npm query cache TTL.
+An exact version removes its cached builds, type declarations, local npm store copy, and version resolution. The next request rebuilds the package. A bare name, dist-tag, range, or GitHub branch refreshes version resolution. The next request reuses the build if the resolved version or commit is the same.
 
-Every purge requires solving a proof-of-work challenge (the page solves it automatically in the browser), so
-mass purge-and-rebuild attacks are not free. The challenge endpoint is generic:
-`GET /pow/challenge?scope=<scope>`, currently the `purge` scope.
+Scripts can send the same login token to `POST /purge`. Each GitHub account can make five purge requests per minute.
 
-For self-hosted servers, see [Cache Purge configuration](./HOSTING.md#cache-purge) for GitHub login, Cloudflare cache purging, and disabling the API.
+```sh
+curl https://esm.sh/purge \
+  -H "Authorization: Bearer $SESSION" \
+  -H "Content-Type: application/json" \
+  -d '{"specifier":"react@19.0.0"}'
+```
+
+The JSON response includes the resolved package and version, the removed artifacts and cache keys, and a URL to request the package again. For self-hosted servers, see [Cache Purge configuration](./HOSTING.md#cache-purge).
 
 ## Using `esm.sh/tsx`
 

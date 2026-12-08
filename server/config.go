@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/netip"
@@ -26,6 +27,12 @@ var (
 
 // Config represents the configuration of esm.sh server.
 type Config struct {
+	WebsiteHost        string `json:"websiteHost"`
+	GitHubClientID     string `json:"githubClientId"`
+	GitHubClientSecret string `json:"githubClientSecret"`
+	CloudflareZoneID   string `json:"cloudflareZoneId"`
+	CloudflareAPIToken string `json:"cloudflareApiToken"`
+
 	Port                uint16                       `json:"port"`
 	TlsPort             uint16                       `json:"tlsPort"`
 	CdnOrigin           string                       `json:"cdnOrigin"`
@@ -50,22 +57,21 @@ type Config struct {
 	NpmScopedRegistries map[string]NpmRegistryConfig `json:"npmScopedRegistries"`
 	NpmQueryCacheTTL    uint32                       `json:"npmQueryCacheTTL"`
 	NpmStoreTTL         uint32                       `json:"npmStoreTTL"`
-	PurgeAPI            PurgeAPIConfig               `json:"purgeAPI"`
 	MinifyRaw           json.RawMessage              `json:"minify"`
 	SourceMapRaw        json.RawMessage              `json:"sourceMap"`
 	CompressRaw         json.RawMessage              `json:"compress"`
-	Minify              bool                         `json:"-"`
-	SourceMap           bool                         `json:"-"`
-	Compress            bool                         `json:"-"`
-}
-
-type PurgeAPIConfig struct {
-	EnableRaw          json.RawMessage `json:"enable"`
-	GithubClientID     string          `json:"githubClientId"`
-	GithubClientSecret string          `json:"githubClientSecret"`
-	CloudflareZoneID   string          `json:"cloudflareZoneId"`
-	CloudflareAPIToken string          `json:"cloudflareApiToken"`
-	Enable             bool            `json:"-"`
+	PurgeAPI            struct {
+		EnableRaw          json.RawMessage `json:"enable"`
+		GitHubClientID     string          `json:"githubClientId"`
+		GitHubClientSecret string          `json:"githubClientSecret"`
+		CloudflareZoneID   string          `json:"cloudflareZoneId"`
+		CloudflareAPIToken string          `json:"cloudflareApiToken"`
+	} `json:"purgeAPI"`
+	PurgeDisabled  bool `json:"-"`
+	PurgeAnonymous bool `json:"-"`
+	Minify         bool `json:"-"`
+	SourceMap      bool `json:"-"`
+	Compress       bool `json:"-"`
 }
 
 type NpmRegistryConfig struct {
@@ -314,20 +320,15 @@ func normalizeConfig(config *Config) {
 			}
 		}
 	}
-	purgeAPI := &config.PurgeAPI
-	purgeAPI.Enable = !(bytes.Equal(purgeAPI.EnableRaw, []byte("false")) || os.Getenv("PURGE_CACHE") == "false")
-	if purgeAPI.GithubClientID == "" {
-		purgeAPI.GithubClientID = os.Getenv("PURGE_GITHUB_CLIENT_ID")
-	}
-	if purgeAPI.GithubClientSecret == "" {
-		purgeAPI.GithubClientSecret = os.Getenv("PURGE_GITHUB_CLIENT_SECRET")
-	}
-	if purgeAPI.CloudflareZoneID == "" {
-		purgeAPI.CloudflareZoneID = os.Getenv("PURGE_CLOUDFLARE_ZONE_ID")
-	}
-	if purgeAPI.CloudflareAPIToken == "" {
-		purgeAPI.CloudflareAPIToken = os.Getenv("PURGE_CLOUDFLARE_API_TOKEN")
-	}
+	config.WebsiteHost = strings.ToLower(strings.TrimSuffix(cmp.Or(config.WebsiteHost, os.Getenv("WEBSITE_HOST"), "localhost"), "."))
+	// [warning] `purgeAPI.*` and `PURGE_*` are deprecated but still read, so older configs keep working.
+	legacy := &config.PurgeAPI
+	config.GitHubClientID = cmp.Or(config.GitHubClientID, legacy.GitHubClientID, os.Getenv("GITHUB_CLIENT_ID"), os.Getenv("PURGE_GITHUB_CLIENT_ID"))
+	config.GitHubClientSecret = cmp.Or(config.GitHubClientSecret, legacy.GitHubClientSecret, os.Getenv("GITHUB_CLIENT_SECRET"), os.Getenv("PURGE_GITHUB_CLIENT_SECRET"))
+	config.CloudflareZoneID = cmp.Or(config.CloudflareZoneID, legacy.CloudflareZoneID, os.Getenv("CLOUDFLARE_ZONE_ID"), os.Getenv("PURGE_CLOUDFLARE_ZONE_ID"))
+	config.CloudflareAPIToken = cmp.Or(config.CloudflareAPIToken, legacy.CloudflareAPIToken, os.Getenv("CLOUDFLARE_API_TOKEN"), os.Getenv("PURGE_CLOUDFLARE_API_TOKEN"))
+	config.PurgeDisabled = bytes.Equal(legacy.EnableRaw, []byte("false")) || os.Getenv("PURGE_CACHE") == "false"
+	config.PurgeAnonymous = bytes.Equal(legacy.EnableRaw, []byte("true")) || os.Getenv("PURGE_CACHE") == "true"
 	config.Compress = !(bytes.Equal(config.CompressRaw, []byte("false")) || os.Getenv("COMPRESS") == "false")
 	config.SourceMap = !(bytes.Equal(config.SourceMapRaw, []byte("false")) || (os.Getenv("SOURCEMAP") == "false" || os.Getenv("SOURCE_MAP") == "false"))
 	config.Minify = !(bytes.Equal(config.MinifyRaw, []byte("false")) || os.Getenv("MINIFY") == "false")

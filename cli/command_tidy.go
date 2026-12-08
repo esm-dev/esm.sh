@@ -20,14 +20,14 @@ const tidyHelpMessage = `Clean up and optimize the "importmap" script in index.h
 Usage: esm.sh tidy [options]
 
 Options:
-	--no-sri    No "integrity" attribute for the import map
+  --no-sri    No "integrity" attribute for the import map
   --help, -h  Show help message
 `
 
 // Tidy tidies up "importmap" script
 func Tidy() {
 	noSRI := flag.Bool("no-sri", false, "do not generate SRI for the import")
-	_, help := parseCommandFlags()
+	_, help := parseCommandFlags(tidyHelpMessage)
 	if help {
 		fmt.Print(tidyHelpMessage)
 		return
@@ -101,10 +101,10 @@ func tidy(noSRI bool) (err error) {
 					importMap := importmap.Blank()
 					importMap.SetConfig(prevImportMap.Config())
 					importMap.SetIntegrity(prevImportMap.Integrity())
-					cdn := prevImportMap.Config().CDN
-					if !strings.HasPrefix(cdn, "https://") && !strings.HasPrefix(cdn, "http://") {
-						cdn = "https://esm.sh"
+					if err := setImportMapDefaultCDN(importMap); err != nil {
+						return err
 					}
+					cdn := importMap.CDNOrigin()
 					imports := make([]importmap.Import, 0, prevImportMap.Imports.Len())
 					unmanagedCDN := false
 					prevImportMap.Imports.Range(func(specifier string, url string) bool {

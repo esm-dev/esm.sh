@@ -1,8 +1,5 @@
 # esm.sh CLI
 
-> [!WARNING]
-> The `esm.sh` CLI is still in development. Use it at your own risk.
-
 A CLI tool for managing `importmap` script in `index.html`.
 
 ## Installation
@@ -38,21 +35,33 @@ $ esm.sh --help
 Usage: esm.sh [command] [options]
 
 Commands:
+  init [app-name]       Choose a website framework, style, and language
   add [...imports]      Add imports to the "importmap" script in index.html
+  config [subcommand]   Manage CLI settings
+  login                 Sign in with GitHub
+  serve [directory]     Run a no-build website on localhost
+  deploy [directory]    Deploy a no-build website
+  purge <package|url>   Purge the cache for a package
   tidy                  Clean up and optimize the "importmap" script in index.html
+  version               Show the esm.sh CLI version
 
 Options:
   --version, -v         Show the version
   --help, -h            Display this help message
 ```
 
-Download modules into `vendor/` beside `index.html` with `--download` or `-D`:
+### Choose a CDN
 
-```bash
-esm.sh add -D react@19
+Run `esm.sh config set cdn <origin>` to change the cdn origin. Default is `https://esm.sh`.
+
+```sh
+esm.sh config set cdn https://cdn.example.com
 ```
 
-The import map then points to local files, such as `./vendor/react_19.3.0/es2022/react.mjs`.
-The CLI downloads CDN imports and their dependencies, rewrites static imports and literal dynamic
-imports to local paths, and generates integrity hashes for the downloaded files. Use `--no-sri`
-to omit the hashes. Without `--download`, imports continue to use CDN URLs.
+For `add`, and `tidy`, the import map’s `config.cdn` takes precedence over the saved CDN.
+
+```html
+<script type="importmap">
+  { "config": { "cdn": "https://cdn.example.com" }, "imports": {} }
+</script>
+```

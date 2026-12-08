@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -99,6 +100,21 @@ func (fs *fsStorage) Get(key string) (content io.ReadCloser, stat Stat, err erro
 }
 
 func (fs *fsStorage) Put(key string, content io.Reader) (err error) {
+	return fs.write(key, content, false)
+}
+
+func (fs *fsStorage) Create(ctx context.Context, key string, data []byte) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	err := fs.write(key, bytes.NewReader(data), true)
+	if os.IsExist(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (fs *fsStorage) write(key string, content io.Reader, exclusive bool) (err error) {
 	filename, err := cleanKey(key)
 	if err != nil {
 		return err
@@ -120,6 +136,31 @@ func (fs *fsStorage) Put(key string, content io.Reader) (err error) {
 		err = closeErr
 	}
 	if err != nil {
+		return err
+	}
+	if exclusive {
+		if err = fs.root.Link(tmpfile, filename); err == nil || os.IsExist(err) {
+			return err
+		}
+		// [warning] fallback for mounts without hard links: a crash here can leave a partial file.
+		src, err := fs.root.Open(tmpfile)
+		if err != nil {
+			return err
+		}
+		defer src.Close()
+		dst, err := fs.root.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666)
+		if err != nil {
+			return err
+		}
+		if _, err = io.Copy(dst, src); err == nil {
+			err = dst.Sync()
+		}
+		if closeErr := dst.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			fs.root.Remove(filename)
+		}
 		return err
 	}
 	return fs.root.Rename(tmpfile, filename)

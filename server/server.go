@@ -73,6 +73,10 @@ func Start() {
 	}
 	logger.Debugf("storage initialized, type: %s, endpoint: %s", config.Storage.Type, config.Storage.Endpoint)
 
+	websites, err := openWebsiteDB(config.WorkDir, esmStorage, logger)
+	if err != nil {
+		logger.Fatalf("failed to open websites.db: %v", err)
+	}
 	negativeCache, err = openNegativeCache(path.Join(config.WorkDir, "negative-cache.db"), logger)
 	if err != nil {
 		logger.Fatalf("failed to initialize negative cache: %v", err)
@@ -116,6 +120,8 @@ func Start() {
 	if config.CustomLandingPage.Origin != "" {
 		handler = customLandingPage(&config.CustomLandingPage, handler)
 	}
+	handler = pprofRouter(handler)
+	handler = websiteRouter(esmStorage, websites, logger, handler)
 	if config.Compress {
 		handler = withCompress(handler)
 	}
@@ -123,7 +129,6 @@ func Start() {
 		handler = withAccessLog(accessLogger, handler)
 	}
 	handler = corsMiddleware(config.CorsAllowOrigins, handler)
-	handler = pprofRouter(handler)
 	handler = withRecovery(logger, handler)
 
 	// start the http server
@@ -178,6 +183,9 @@ func Start() {
 	}
 
 	// release resources
+	if closeErr := websites.close(); closeErr != nil {
+		logger.Errorf("close websites.db: %v", closeErr)
+	}
 	negativeCache.Close()
 	logger.FlushBuffer()
 	accessLogger.FlushBuffer()

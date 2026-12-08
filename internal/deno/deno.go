@@ -1,4 +1,4 @@
-package server
+package deno
 
 import (
 	"archive/zip"
@@ -14,12 +14,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ije/gox/sync"
 	"github.com/ije/gox/utils"
 )
 
-const denoVersion = "2.7.13"
+const Version = "2.9.8"
 
-func resolveDenoPath(workDir string) string {
+var installations sync.Map
+
+func Path(workDir string) string {
 	denoPath := filepath.Join(workDir, "bin/deno")
 	if runtime.GOOS == "windows" {
 		denoPath += ".exe"
@@ -27,34 +30,37 @@ func resolveDenoPath(workDir string) string {
 	return denoPath
 }
 
-func checkDenoPath(denoPath string) (err error) {
-	fi, err := os.Lstat(denoPath)
-	if err == nil {
-		if !fi.IsDir() && validateDenoVersion(denoPath, denoVersion) == nil {
+func Ensure(denoPath string) error {
+	once, _ := installations.LoadOrStore(denoPath, &sync.Once{})
+	return once.(*sync.Once).Do(func() error {
+		if validateDenoVersion(denoPath, Version) == nil {
 			return nil
 		}
-		// remove the invalid deno path and install a new one
-		os.RemoveAll(denoPath)
-	}
-	return installDeno(denoPath, denoVersion)
+		dir := filepath.Dir(denoPath)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			return err
+		}
+		staging, err := os.MkdirTemp(dir, ".deno-*")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(staging)
+		binary := filepath.Join(staging, filepath.Base(denoPath))
+		if err := installDeno(binary, Version); err != nil {
+			return err
+		}
+		if err := validateDenoVersion(binary, Version); err != nil {
+			return err
+		}
+		return os.Rename(binary, denoPath)
+	})
 }
 
 func installDeno(installPath string, version string) (err error) {
-	// ensure install dir
-	os.MkdirAll(filepath.Dir(installPath), 0755)
-
-	// check system installed deno
 	systemDenoPath, err := exec.LookPath("deno")
-	if err == nil {
-		err = validateDenoVersion(systemDenoPath, version)
-		if err == nil {
-			if runtime.GOOS == "windows" {
-				_, err = utils.CopyFile(systemDenoPath, installPath)
-			} else {
-				err = os.Symlink(systemDenoPath, installPath)
-			}
-			return
-		}
+	if err == nil && validateDenoVersion(systemDenoPath, version) == nil {
+		_, err = utils.CopyFile(systemDenoPath, installPath)
+		return
 	}
 
 	url, err := getDenoDownloadURL(version)
@@ -104,23 +110,15 @@ func installDeno(installPath string, version string) (err error) {
 			}
 			defer r.Close()
 
-			f, err := os.CreateTemp(installDir, ".deno-*")
+			f, err := os.OpenFile(installPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0755)
 			if err != nil {
 				return err
 			}
-			defer os.Remove(f.Name())
-			defer f.Close()
-
 			if _, err = io.Copy(f, r); err != nil {
+				f.Close()
 				return err
 			}
-			if err = f.Chmod(0755); err != nil {
-				return err
-			}
-			if err = f.Close(); err != nil {
-				return err
-			}
-			return os.Rename(f.Name(), installPath)
+			return f.Close()
 		}
 	}
 

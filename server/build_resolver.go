@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/esm-dev/esm.sh/internal/nodejs"
 	"github.com/esm-dev/esm.sh/internal/npm"
 	esbuild "github.com/ije/esbuild-internal/api"
 	esbuild_config "github.com/ije/esbuild-internal/config"
@@ -818,7 +819,7 @@ func (ctx *BuildContext) resolveExternalModule(specifier string, kind esbuild.Re
 	if isNodeBuiltinSpecifier(specifier) {
 		if ctx.externalAll || ctx.target == "node" || ctx.target == "denonext" || ctx.args.External.Has(specifier) {
 			resolvedPath = specifier
-		} else if !nodeBuiltinModules[specifier[5:]] {
+		} else if !nodejs.BuiltinModules[specifier[5:]] {
 			resolvedPath = fmt.Sprintf("/error.js?type=unsupported-node-builtin-module&name=%s&importer=%s", specifier, ctx.esmPath.String())
 		} else if ctx.target == "deno" {
 			resolvedPath = fmt.Sprintf("https://deno.land/std@0.177.1/node/%s.ts", specifier[5:])
@@ -1590,7 +1591,7 @@ func normalizeImportSpecifier(specifier string) string {
 	default:
 		specifier = strings.TrimPrefix(specifier, "npm:")
 	}
-	if nodeBuiltinModules[specifier] {
+	if nodejs.BuiltinModules[specifier] {
 		return "node:" + specifier
 	}
 	return specifier

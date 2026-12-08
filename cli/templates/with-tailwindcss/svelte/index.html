@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="version" content="1">
+  <title>{{appName}}</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "./App.svelte": "./App.svelte",
+        "svelte": "https://esm.sh/svelte@5.51.2/es2022/svelte.mjs",
+        "svelte/": "https://esm.sh/svelte@5.51.2/"
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="./tailwind.css">
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

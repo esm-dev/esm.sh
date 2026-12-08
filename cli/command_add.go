@@ -27,7 +27,7 @@ Examples:
   esm.sh add react             ` + "\033[30m # use latest \033[0m" + `
   esm.sh add react@19          ` + "\033[30m # use semver range \033[0m" + `
   esm.sh add react@19.0.0      ` + "\033[30m # use exact version \033[0m" + `
-  esm.sh add react/jsx-runtime ` + "\033[30m # specifiy a sub-module \033[0m" + `
+  esm.sh add react/jsx-runtime ` + "\033[30m # specify a sub-module \033[0m" + `
   esm.sh add --all react       ` + "\033[30m # include all sub-modules of the import\033[0m" + `
   esm.sh add -D react          ` + "\033[30m # download modules into vendor/\033[0m" + `
 
@@ -35,11 +35,11 @@ Arguments:
   ...imports     Imports to add
 
 Options:
-	--all, -a      Add all sub-modules of the import without prompt
-	--download, -D Download modules into vendor/
-	--no-sri       No "integrity" attribute added
-	--no-prompt    Add imports without prompt
-  --help, -h     Show help message
+  --all, -a       Add all sub-modules of the import without prompt
+  --download, -D  Download modules into vendor/
+  --no-sri        No "integrity" attribute added
+  --no-prompt     Add imports without prompt
+  --help, -h      Show help message
 `
 
 const htmlTemplate = `<!DOCTYPE html>
@@ -75,7 +75,7 @@ func Add() {
 	flag.BoolVar(&download, "D", false, "download modules into vendor/")
 	noPrompt := flag.Bool("no-prompt", false, "add imports without prompt")
 	noSRI := flag.Bool("no-sri", false, "do not generate SRI for the import")
-	specifiers, help := parseCommandFlags()
+	specifiers, help := parseCommandFlags(addHelpMessage)
 
 	if help || len(specifiers) == 0 {
 		fmt.Print(addHelpMessage)
@@ -168,6 +168,9 @@ func updateImportMap(specifiers []string, all bool, noPrompt bool, noSRI bool, d
 				}
 			}
 		}
+		if err := setImportMapDefaultCDN(importMap); err != nil {
+			return err
+		}
 		if !addImports(importMap, imports, all, noPrompt, noSRI, downloadDir) {
 			return fmt.Errorf("could not resolve imports")
 		}
@@ -196,6 +199,9 @@ func updateImportMap(specifiers []string, all bool, noPrompt bool, noSRI bool, d
 		return os.WriteFile(indexHtml, buf.Bytes(), fi.Mode())
 	} else {
 		importMap := importmap.Blank()
+		if err := setImportMapDefaultCDN(importMap); err != nil {
+			return err
+		}
 		if !addImports(importMap, imports, all, noPrompt, noSRI, downloadDir) {
 			return fmt.Errorf("could not resolve imports")
 		}

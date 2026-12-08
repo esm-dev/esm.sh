@@ -10,6 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/esm-dev/esm.sh/internal/deno"
+	"github.com/esm-dev/esm.sh/internal/nodejs"
+	"github.com/esm-dev/esm.sh/internal/website"
 	esbuild "github.com/ije/esbuild-internal/api"
 )
 
@@ -22,11 +25,8 @@ type LoaderOutput struct {
 }
 
 func runLoaderContext(ctx context.Context, loaderJsPath string, filename string, code string) (out *LoaderOutput, err error) {
-	denoPath := resolveDenoPath(config.WorkDir)
-	err = doOnce("check-deno", func() (err error) {
-		return checkDenoPath(denoPath)
-	})
-	if err != nil {
+	denoPath := deno.Path(config.WorkDir)
+	if err = deno.Ensure(denoPath); err != nil {
 		return
 	}
 
@@ -62,7 +62,7 @@ func runLoaderContext(ctx context.Context, loaderJsPath string, filename string,
 		return
 	}
 	if output[0] != '1' && output[0] != '2' {
-		err = errors.New(string(output[2:]))
+		err = website.CompileError{Err: errors.New(string(output[2:]))}
 		return
 	}
 	lang := "js"
@@ -72,7 +72,7 @@ func runLoaderContext(ctx context.Context, loaderJsPath string, filename string,
 	return &LoaderOutput{Lang: lang, Code: string(output[2:])}, nil
 }
 
-func buildLoader(wd, loaderJs, outfile string) (err error) {
+func buildLoader(wd, loaderJs, outfile string, external ...string) (err error) {
 	ret := esbuild.Build(esbuild.BuildOptions{
 		Outfile:           outfile,
 		Stdin:             &esbuild.StdinOptions{Contents: loaderJs, ResolveDir: wd},
@@ -84,11 +84,12 @@ func buildLoader(wd, loaderJs, outfile string) (err error) {
 		MinifyWhitespace:  true,
 		MinifyIdentifiers: true,
 		PreserveSymlinks:  true,
+		External:          external,
 		Plugins: []esbuild.Plugin{{
 			Name: "resolver",
 			Setup: func(build esbuild.PluginBuild) {
 				build.OnResolve(esbuild.OnResolveOptions{Filter: ".*"}, func(args esbuild.OnResolveArgs) (esbuild.OnResolveResult, error) {
-					if strings.HasPrefix(args.Path, "node:") || nodeBuiltinModules[args.Path] {
+					if strings.HasPrefix(args.Path, "node:") || nodejs.BuiltinModules[args.Path] {
 						return esbuild.OnResolveResult{Path: "node:" + strings.TrimPrefix(args.Path, "node:"), External: true}, nil
 					}
 					if strings.HasPrefix(args.Path, "jsr:") {

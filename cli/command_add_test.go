@@ -21,6 +21,9 @@ func (f cliTestTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestUpdateImportMapStarter(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	for _, tc := range []struct{ input, name, specifier string }{
 		{"cli-test-starter@1", "cli-test-starter", "cli-test-starter"},
 		{"@cli-test/starter@1.2.3/client", "@cli-test/starter", "@cli-test/starter/client"},
@@ -90,6 +93,9 @@ func TestUpdateImportMapAfterClassicScript(t *testing.T) {
 }
 
 func TestUpdateImportMapEscaping(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Chdir(t.TempDir())
 	source := `<head><script type="importmap">{"imports":{"local":"data:text/javascript,export default \"\u003c/script\u003e\"","z":null}}</script></head>`
 	if err := os.WriteFile("index.html", []byte(source), 0644); err != nil {
@@ -141,6 +147,9 @@ func TestUpdateImportMapFailurePreservesHTML(t *testing.T) {
 }
 
 func TestUpdateImportMapWithoutScript(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	for _, source := range []string{
 		"<html><head></head></html>",
 		`<head><script type="module">import "pkg"</script></head>`,

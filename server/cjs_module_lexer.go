@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/esm-dev/esm.sh/internal/deno"
 	"github.com/ije/gox/set"
 	"github.com/ije/gox/term"
 	"github.com/ije/gox/utils"
@@ -54,7 +55,7 @@ func cjsModuleLexer(b *BuildContext, cjsEntry string) (ret cjsModuleLexerResult,
 	useDeno := cjsModuleLexerIgnoredPackages.Has(b.esmPath.PkgName)
 	version := cjsModuleLexerVersion
 	if useDeno {
-		version = "deno-" + denoVersion
+		version = "deno-" + deno.Version
 	}
 	h := sha1.New()
 	// warning: bump the suffix when the cached export filtering changes
@@ -86,11 +87,8 @@ func cjsModuleLexer(b *BuildContext, cjsEntry string) (ret cjsModuleLexerResult,
 	}()
 
 	if useDeno {
-		denoPath := resolveDenoPath(config.WorkDir)
-		err = doOnce("check-deno", func() (err error) {
-			return checkDenoPath(denoPath)
-		})
-		if err != nil {
+		denoPath := deno.Path(config.WorkDir)
+		if err = deno.Ensure(denoPath); err != nil {
 			return
 		}
 		// The specifier is built from package metadata, so encode it as a JS
@@ -123,7 +121,7 @@ func cjsModuleLexer(b *BuildContext, cjsEntry string) (ret cjsModuleLexerResult,
 			"--allow-env",
 			// This child imports an untrusted package: withhold the variables
 			// server/config.go reads esm.sh's own credentials from.
-			"--deny-env=NPM_TOKEN,NPM_USER,NPM_PASSWORD,NPM_REGISTRY,STORAGE_ACCESS_KEY_ID,STORAGE_SECRET_ACCESS_KEY,PURGE_GITHUB_CLIENT_SECRET,PURGE_CLOUDFLARE_API_TOKEN,AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN",
+			"--deny-env=NPM_TOKEN,NPM_USER,NPM_PASSWORD,NPM_REGISTRY,STORAGE_ACCESS_KEY_ID,STORAGE_SECRET_ACCESS_KEY,GITHUB_CLIENT_SECRET,CLOUDFLARE_API_TOKEN,PURGE_GITHUB_CLIENT_SECRET,PURGE_CLOUDFLARE_API_TOKEN,AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN",
 			"--no-prompt",
 			"--no-config",
 			"--no-lock",

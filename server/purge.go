@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"math/rand/v2"
-	"net/netip"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,13 +19,7 @@ import (
 
 // purgeRequest is the JSON body of `POST /purge`.
 type purgeRequest struct {
-	// URL is an esm.sh URL (e.g. `https://esm.sh/react@19.0.0`) or a bare
-	// package specifier (e.g. `react@19.0.0`, `@scope/pkg`, `gh/user/repo@main`).
-	URL string `json:"url"`
-	// Challenge and Nonce are the solved proof-of-work from
-	// `GET /pow/challenge?scope=purge` (see newPowChallenge / powVerify).
-	Challenge string `json:"challenge"`
-	Nonce     string `json:"nonce"`
+	Specifier string `json:"specifier"`
 }
 
 // purgeResponse reports what a cache purge has removed.
@@ -40,28 +32,6 @@ type purgeResponse struct {
 	// ResolutionOnly is set when the request only refreshed the version
 	// resolution (a floating specifier), keeping the build in place.
 	ResolutionOnly bool `json:"resolutionOnly,omitempty"`
-}
-
-// parsePurgeInput normalizes a user-supplied esm.sh URL or bare package
-// specifier into the pathname form accepted by `parseEsmPath`.
-func parsePurgeInput(input string) (string, error) {
-	input = strings.TrimSpace(input)
-	if input == "" {
-		return "", errors.New("url is required")
-	}
-	if u, err := url.Parse(input); err == nil && u.Host != "" {
-		input = u.Path
-	} else if rest, ok := strings.CutPrefix(input, "esm.sh/"); ok {
-		input = "/" + rest
-	}
-	if i := strings.IndexByte(input, '?'); i >= 0 {
-		input = input[:i]
-	}
-	input = strings.TrimPrefix(input, "/*")
-	if !strings.HasPrefix(input, "/") {
-		input = "/" + input
-	}
-	return input, nil
 }
 
 // purgePackageCache handles a cache purge. It always drops the in-memory
@@ -218,20 +188,9 @@ func purgePackageCache(npmrc *NpmRC, metaDB *BuildMetaDB, esmStorage storage.Sto
 	return resp, nil
 }
 
-// purgeRateAllowed reports whether the client is within the purge rate limit,
-// since each purge forces a costly rebuild of the target package. The sliding
-// window lives in the shared TTL cache, so idle clients are garbage collected.
-func purgeRateAllowed(key string) bool {
-	const (
-		window    = time.Minute
-		rateLimit = 5
-	)
-	// a client usually owns a whole IPv6 /64, so limit the prefix, not the address
-	if ip, err := netip.ParseAddr(strings.TrimPrefix(key, "ip:")); err == nil && ip.Is6() && !ip.Is4In6() {
-		prefix, _ := ip.Prefix(64)
-		key = "ip:" + prefix.String()
-	}
-	key = "purge-rate:" + key
+func rateAllowed(key string, limit int) bool {
+	const window = time.Minute
+	key = "rate:" + key
 	unlock := cacheMutex.Lock(key)
 	defer unlock()
 	now := time.Now().UnixMilli()
@@ -241,7 +200,7 @@ func purgeRateAllowed(key string) bool {
 	}
 	// copy before mutating: the cached slice may still be read by another request
 	times = slices.DeleteFunc(slices.Clone(times), func(when int64) bool { return now-when > window.Milliseconds() })
-	if len(times) >= rateLimit {
+	if len(times) >= limit {
 		setCacheItem(key, times, window)
 		return false
 	}

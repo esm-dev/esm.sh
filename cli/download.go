@@ -62,11 +62,7 @@ func vendorPath(cdn, module *url.URL, directory bool) (string, error) {
 }
 
 func downloadImports(im *importmap.ImportMap, directory string, noSRI bool) error {
-	cdnOrigin := im.Config().CDN
-	if !strings.HasPrefix(cdnOrigin, "https://") && !strings.HasPrefix(cdnOrigin, "http://") {
-		cdnOrigin = "https://esm.sh"
-	}
-	cdn, err := url.Parse(strings.TrimRight(cdnOrigin, "/"))
+	cdn, err := url.Parse(im.CDNOrigin())
 	if err != nil {
 		return err
 	}

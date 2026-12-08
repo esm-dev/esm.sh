@@ -1061,3 +1061,38 @@ func TestS3StorageDeleteDropsInflightCache(t *testing.T) {
 		t.Fatalf("a read that raced with a delete was cached: %v", err)
 	}
 }
+
+func TestS3Create(t *testing.T) {
+	var stored []byte
+	// this store ignores `If-None-Match`, so Create must check for the key first
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "HEAD" {
+			if stored == nil {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.Header().Set("Content-Length", fmt.Sprint(len(stored)))
+			w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
+			return
+		}
+		if r.Method != "PUT" || r.Header.Get("If-None-Match") != "*" || !strings.Contains(r.Header.Get("Authorization"), "if-none-match") {
+			t.Error("missing signed conditional put")
+		}
+		var err error
+		stored, err = io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+	}))
+	defer srv.Close()
+	store := &s3Storage{apiEndpoint: srv.URL}
+	for i, body := range []string{"first", "second"} {
+		created, err := store.Create(t.Context(), "websites/42/example-abc012/1.tgz", []byte(body))
+		if err != nil || created != (i == 0) {
+			t.Fatal(created, err)
+		}
+	}
+	if string(stored) != "first" {
+		t.Fatal(string(stored))
+	}
+}

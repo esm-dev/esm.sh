@@ -30,7 +30,7 @@ RUN addgroup -g 1000 esm && adduser -u 1000 --home=/esm -G esm -D esm
 
 COPY --from=builder /tmp/esm.sh/esmd /bin/esmd
 COPY --from=builder --chown=esm:esm --chmod=755 /tmp/esm.sh/cjs-module-lexer-* /esm/bin/
-COPY --from=denoland/deno:bin-2.7.13 --chown=esm:esm /deno /esm/bin/deno
+COPY --from=denoland/deno:bin-2.9.8 --chown=esm:esm /deno /esm/bin/deno
 
 # deno doesn't provide musl build yet, the hack below makes the gnu build working in alpine
 COPY --from=gcr.io/distroless/cc --chown=root:root --chmod=755 /lib/*-linux-gnu/ /usr/local/lib/glibc/

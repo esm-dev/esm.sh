@@ -339,6 +339,34 @@ func (s3 *s3Storage) GetContext(ctx context.Context, name string) (content io.Re
 	return
 }
 
+func (s3 *s3Storage) Create(ctx context.Context, name string, data []byte) (bool, error) {
+	// [warning] some S3-compatible stores ignore `If-None-Match`; check first so they never overwrite a key.
+	// The check is not atomic, so callers must serialize writers of the same key.
+	if _, err := s3.StatContext(ctx, name); err == nil {
+		return false, nil
+	} else if !errors.Is(err, ErrNotFound) {
+		return false, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "PUT", s3.apiEndpoint+"/"+escapePath(name), bytes.NewReader(data))
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("If-None-Match", "*")
+	resp, err := s3.do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusPreconditionFailed {
+		return false, nil
+	}
+	if resp.StatusCode >= 400 {
+		return false, parseS3Error(resp)
+	}
+	s3.markPut(name)
+	return true, nil
+}
+
 func (s3 *s3Storage) Put(name string, content io.Reader) (err error) {
 	return s3.PutContext(context.Background(), name, content)
 }
@@ -637,7 +665,7 @@ func (s3 *s3Storage) sign(req *http.Request) {
 }
 
 func (s3 *s3Storage) shouldUseFSCache(name string) bool {
-	return s3.fsCache != nil && !isMetaKey(name) && !strings.HasPrefix(name, "npm-resolution-slots/") && !strings.HasSuffix(name, ".mjs.map")
+	return s3.fsCache != nil && name != "websites.db" && !isMetaKey(name) && !strings.HasPrefix(name, "npm-resolution-slots/") && !strings.HasSuffix(name, ".mjs.map")
 }
 
 // isLocalKey reports whether the key is saved in the local cache only.
@@ -728,7 +756,7 @@ func (s3 *s3Storage) isMissing(name string) bool {
 
 // addMiss records a 404 of S3, seq is the put sequence of the key before the request.
 func (s3 *s3Storage) addMiss(name string, seq uint32) {
-	if s3.misses != nil {
+	if s3.misses != nil && !strings.HasPrefix(name, "websites/") {
 		s3.misses.Add(maphash.String(missSeed, name), struct{}{})
 		// [warning] check after the add, a put that ended in between has already removed its miss
 		if s3.putSeq(name).Load() != seq {

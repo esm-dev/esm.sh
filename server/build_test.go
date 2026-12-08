@@ -21,6 +21,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/esm-dev/esm.sh/internal/deno"
 	"github.com/esm-dev/esm.sh/internal/npm"
 	"github.com/esm-dev/esm.sh/internal/storage"
 	esbuild "github.com/ije/esbuild-internal/api"
@@ -997,7 +998,6 @@ func TestBuildModuleCJSNamedExports(t *testing.T) {
 	t.Cleanup(func() {
 		config = oldConfig
 		onceMap.Delete("install-cjs-module-lexer")
-		onceMap.Delete("check-deno")
 	})
 	binDir := filepath.Join(config.WorkDir, "bin")
 	if err := os.MkdirAll(binDir, 0755); err != nil {
@@ -1010,7 +1010,7 @@ func TestBuildModuleCJSNamedExports(t *testing.T) {
 	}
 	for filename, script := range map[string]string{
 		"cjs-module-lexer-" + cjsModuleLexerVersion: "#!/bin/sh\ncat <<'EOF'\n" + strings.Join(names, "\n") + "\nEOF\n",
-		"deno": "#!/bin/sh\nif [ \"$1\" = eval ]; then echo " + denoVersion + "; else echo '" + string(encoded) + "'; fi\n",
+		"deno": "#!/bin/sh\nif [ \"$1\" = eval ]; then echo " + deno.Version + "; else echo '" + string(encoded) + "'; fi\n",
 	} {
 		if err := os.WriteFile(filepath.Join(binDir, filename), []byte(script), 0755); err != nil {
 			t.Fatal(err)
@@ -1052,7 +1052,7 @@ func TestBuildModuleCJSNamedExports(t *testing.T) {
 				}
 				cacheVersions := []string{cjsModuleLexerVersion}
 				if pkgName == "pako" {
-					cacheVersions = append(cacheVersions, cjsModuleLexerVersion+"-2", "deno-"+denoVersion)
+					cacheVersions = append(cacheVersions, cjsModuleLexerVersion+"-2", "deno-"+deno.Version)
 				}
 				for _, version := range cacheVersions {
 					oldHash := sha1.Sum([]byte(version + "./index.js" + ctx.getNodeEnv()))

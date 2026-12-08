@@ -229,6 +229,16 @@ func isCompressibleContentType(contentType string) bool {
 		strings.HasPrefix(contentType, "image/svg+xml"))
 }
 
+// [warning] a client usually owns a whole IPv6 /64, so rate limits must key on the prefix, not the address.
+func rateClient(r *http.Request) string {
+	ip := remoteIP(r)
+	if addr, err := netip.ParseAddr(ip); err == nil && addr.Is6() {
+		prefix, _ := addr.Prefix(64)
+		return prefix.String()
+	}
+	return ip
+}
+
 // remoteIP follows forwarded addresses only through configured trusted proxies.
 func remoteIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
