@@ -120,7 +120,7 @@ Node.js and Bun cannot import from esm.sh URLs.
 
 ## Using CLI
 
-Install the `esm.sh` CLI:
+### Installation
 
 ```sh
 curl -fsSL https://esm.sh/install | bash
