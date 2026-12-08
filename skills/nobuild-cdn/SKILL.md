@@ -120,7 +120,7 @@ Node.js and Bun cannot import from esm.sh URLs.
 
 ## CLI
 
-Use `esm.sh add` to write import map entries in `index.html` (see the `nobuild-site` skill). It pins exact versions, adds `scopes` and `integrity`.
+Use `esm.sh add --no-prompt <package>` to write import map entries in `index.html` (see the `nobuild-site` skill). It pins exact versions, adds `scopes` and `integrity`. Never use `--all`: add only the sub-modules the project imports.
 
 To purge a bad build from the CDN:
 

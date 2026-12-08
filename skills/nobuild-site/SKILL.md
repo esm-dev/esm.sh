@@ -70,14 +70,16 @@ myapp/
 Run `esm.sh add` in the site directory to add packages to the import map in `index.html`. It pins exact versions, adds dependencies under `scopes`, and adds `integrity` hashes.
 
 ```sh
-esm.sh add --no-prompt dayjs@1 zod@3     # add packages
-esm.sh add --no-prompt react/jsx-runtime # add a sub-module
-esm.sh add --all react                   # add all sub-modules
-esm.sh add -D react                      # download modules into vendor/ (no CDN at runtime)
-esm.sh tidy                              # clean up and optimize the import map
+esm.sh add --no-prompt dayjs@1 zod@3                # add packages
+esm.sh add --no-prompt react-dom react-dom/client   # add a package and the sub-module the code imports
+esm.sh add --no-prompt -D react                     # download modules into vendor/ (no CDN at runtime)
+esm.sh tidy                                         # clean up and optimize the import map
 ```
 
-Use `--no-prompt` when no one can answer prompts. Use `--no-sri` to skip `integrity`. A `"config": { "cdn": "https://cdn.example.com" }` field in the import map selects another CDN.
+- Always pass `--no-prompt`. Without it the command waits for a key press.
+- Never use `--all`. Add only the sub-modules the project imports, each by name, such as `react/jsx-runtime` or `react-dom/client`.
+- Use `--no-sri` to skip `integrity`.
+- A `"config": { "cdn": "https://cdn.example.com" }` field in the import map selects another CDN.
 
 ## Routes
 
@@ -127,6 +129,6 @@ esm.sh deploy ./myapp
 ## Rules
 
 - Do not add a bundler, `package.json`, or build script. The site directory is the deploy output.
-- Add packages with `esm.sh add` so the import map gets exact versions.
+- Add packages with `esm.sh add --no-prompt` so the import map gets exact versions. Never use `--all`.
 - Load each framework once. Use the `*` prefix or `?external` so dependencies share the import-map copy.
 - Test with `esm.sh serve` before `esm.sh deploy`.
