@@ -100,7 +100,7 @@ const worker = createWorker({
 
 ## Source files on the fly
 
-esm.sh compiles `.ts`, `.tsx`, `.vue`, and `.svelte` files from packages or GitHub:
+esm.sh compiles `.ts`, `.tsx`, `.jsx`, `.vue`, and `.svelte` files from packages or GitHub:
 
 ```js
 import { Airplay } from "https://esm.sh/gh/phosphor-icons/react@v2.1.5/src/csr/Airplay.tsx?deps=react@19.2.4";
@@ -118,35 +118,11 @@ import express from "https://esm.sh/express@4";
 
 Node.js and Bun cannot import from esm.sh URLs.
 
-## Using CLI
+## CLI
 
-The `esm.sh` CLI manages the import map in `index.html` and purges cached builds on the CDN.
+Use `esm.sh add` to write import map entries in `index.html` (see the `nobuild-site` skill). It pins exact versions, adds `scopes` and `integrity`.
 
-### Installation
-
-```sh
-curl -fsSL https://esm.sh/install | bash
-# or: npm install -g esm.sh
-# or: npx esm.sh <command>
-```
-
-### Add imports
-
-Prefer `esm.sh add` to writing import map entries by hand. It resolves exact versions, adds dependencies under `scopes`, and adds `integrity` hashes. It edits the closest `index.html`, or creates one if there is none.
-
-```sh
-esm.sh add react                  # latest version
-esm.sh add react@19               # semver range
-esm.sh add react@19.2.4           # exact version
-esm.sh add react/jsx-runtime      # a sub-module
-esm.sh add --all react            # all sub-modules of the package
-esm.sh add -D react               # download modules into vendor/
-esm.sh tidy                       # clean up and optimize the import map
-```
-
-Options: `--no-prompt` (use this in scripts and agents), `--no-sri` (no `integrity`). A `"config": { "cdn": "https://cdn.example.com" }` field in the import map selects another CDN.
-
-### Purge a bad build
+To purge a bad build from the CDN:
 
 ```sh
 esm.sh login

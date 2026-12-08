@@ -76,7 +76,7 @@ esm.sh add -D react                      # download modules into vendor/ (no CDN
 esm.sh tidy                              # clean up and optimize the import map
 ```
 
-Use `--no-prompt` when no one can answer prompts. Use `--no-sri` to skip `integrity`.
+Use `--no-prompt` when no one can answer prompts. Use `--no-sri` to skip `integrity`. A `"config": { "cdn": "https://cdn.example.com" }` field in the import map selects another CDN.
 
 ## Routes
 
@@ -111,7 +111,8 @@ esm.sh deploy --name=blog ./myapp  # <github-user>-blog
 - Each deploy prints the URL and version. Add `?rev=N` to a page URL to view version N.
 - `--name` allows only lowercase letters and digits.
 - The deploy skips dot files, dot directories, and `node_modules`.
-- Limits: 50 MiB per website, 100 websites and 10 GiB of deployments per account.
+- `--name` applies only to the first deploy. To use another name, remove `data-appid` and deploy again. This creates a new site.
+- Limits: 100 files and 50 MiB per website, 100 websites and 10 GiB of deployments per account.
 - Set `ESM_SH_ORIGIN` to deploy to a self-hosted esm.sh server.
 
 ## Rules
