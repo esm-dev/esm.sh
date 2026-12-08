@@ -129,6 +129,8 @@ esm.sh login
 esm.sh purge react@19.0.0
 ```
 
+For a self-hosted server, set `ESM_SH_ORIGIN` for both commands.
+
 ## Rules
 
 - Pin exact versions.

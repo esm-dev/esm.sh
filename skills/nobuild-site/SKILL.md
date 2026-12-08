@@ -37,6 +37,7 @@ myapp/
   main.tsx
   App.tsx
   style.css    # or tailwind.css with `@import "tailwindcss";`
+  tsconfig.json
 ```
 
 ```html
@@ -109,11 +110,19 @@ esm.sh deploy --name=blog ./myapp  # <github-user>-blog
 
 - The first deploy writes `data-appid` on the `<html>` tag of `index.html`. Keep it. Later deploys use it to publish a new version of the same site.
 - Each deploy prints the URL and version. Add `?rev=N` to a page URL to view version N.
-- `--name` allows only lowercase letters and digits.
-- The deploy skips dot files, dot directories, and `node_modules`.
-- `--name` applies only to the first deploy. To use another name, remove `data-appid` and deploy again. This creates a new site.
-- Limits: 100 files and 50 MiB per website, 100 websites and 10 GiB of deployments per account.
-- Set `ESM_SH_ORIGIN` to deploy to a self-hosted esm.sh server.
+- `--name` allows only lowercase letters and digits. The full ID `<github-user>-<name>` can have 63 characters at most.
+- The deploy skips dot files, dot directories, and `node_modules`. It prints other skipped files, such as symlinks and unsupported file types.
+- `--name` picks the site on the first deploy. On later deploys it must match `data-appid`, or the deploy fails.
+- If `data-appid` is lost, deploy with the same `--name` to get it back. For a random name, write the old ID back by hand: `<html data-appid="<github-user>-maplefern">`.
+- To use another name, remove `data-appid` and deploy with the new `--name`. This creates a new site. The old site stays and cannot be deleted.
+- Limits: 100 files and 50 MiB per website, 100 websites and 10 GiB of deployments per account. The account limits are lifetime totals: every new site and every deploy counts, and nothing frees them. Do not create new sites to rename or to test.
+- For a self-hosted esm.sh server, set `ESM_SH_ORIGIN` for `login`, `whoami`, `deploy`, and `purge`. The login token is saved per server, so `login` needs the same value as `deploy`.
+
+```sh
+export ESM_SH_ORIGIN=https://esm.example.com
+esm.sh login
+esm.sh deploy ./myapp
+```
 
 ## Rules
 
