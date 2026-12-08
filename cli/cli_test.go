@@ -145,15 +145,12 @@ func TestInitTemplates(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					entry, css := "app/main."+lang, "app/app.css"
+					entry, css := "main."+lang, "style.css"
 					if framework == "react" || framework == "preact" {
 						entry += "x"
 					}
 					if style == "tailwindcss" {
 						css = "tailwind.css"
-						if framework == "vanilla" {
-							entry = "main." + lang
-						}
 					}
 					for _, file := range []string{entry, css} {
 						if _, err := os.Stat(filepath.Join("myapp", file)); err != nil || !bytes.Contains(index, []byte("./"+file)) {
@@ -169,16 +166,16 @@ func TestInitTemplates(t *testing.T) {
 					greetingFile := entry
 					switch framework {
 					case "vue", "svelte":
-						greetingFile = "app/App." + framework
+						greetingFile = "App." + framework
 						if lang == "js" {
 							w := httptest.NewRecorder()
 							website.ServeFiles(w, httptest.NewRequest("GET", "/?rev=1", nil), map[string][]byte{"index.html": index}, 1, true, "", nil)
-							if !strings.Contains(w.Body.String(), `"./app/App.`+framework+`?rev=1"`) {
+							if !strings.Contains(w.Body.String(), `"./App.`+framework+`?rev=1"`) {
 								t.Errorf("saved website does not pin its %s component", framework)
 							}
 						}
 					case "react", "preact":
-						greetingFile = "app/App." + lang + "x"
+						greetingFile = "App." + lang + "x"
 						main, err := os.ReadFile(filepath.Join("myapp", entry))
 						if err != nil || !bytes.Contains(main, []byte(`"./App.`+lang+`x"`)) {
 							t.Errorf("unexpected %s component import: %v", framework, err)
