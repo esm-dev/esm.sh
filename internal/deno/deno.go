@@ -3,6 +3,8 @@ package deno
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +21,16 @@ import (
 )
 
 const Version = "2.9.8"
+
+// [warning] update the checksums with the version, from the `.zip.sha256sum` files of the Deno release
+var checksums = map[string]string{
+	"aarch64-apple-darwin":      "9f0bf660393da2eaff044cdc7444cb08c73f235849b61d224d825a194ce7c98e",
+	"x86_64-apple-darwin":       "4b2f5edd2639b7470f034238b321d7002d8dfb4726d8558f52c17afac370eb2c",
+	"aarch64-unknown-linux-gnu": "d49596c20b9788cf8f5d8ddf644103d4bde56ed239753f0bdb92ba9361d51905",
+	"x86_64-unknown-linux-gnu":  "e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609",
+	"aarch64-pc-windows-msvc":   "b413b92b735b50c198e8fe3b85af1aa50e29d5f72e229aab701d132286e14cef",
+	"x86_64-pc-windows-msvc":    "cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf",
+}
 
 var installations sync.Map
 
@@ -63,10 +75,11 @@ func installDeno(installPath string, version string) (err error) {
 		return
 	}
 
-	url, err := getDenoDownloadURL(version)
+	target, err := getDenoTarget()
 	if err != nil {
 		return
 	}
+	url := fmt.Sprintf("https://github.com/denoland/deno/releases/download/v%s/deno-%s.zip", version, target)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -92,9 +105,14 @@ func installDeno(installPath string, version string) (err error) {
 	defer os.Remove(zf.Name())
 	defer zf.Close()
 
-	size, err := io.Copy(zf, res.Body)
+	hash := sha256.New()
+	size, err := io.Copy(io.MultiWriter(zf, hash), res.Body)
 	if err != nil {
 		return
+	}
+	// [warning] the binary runs right after the install, never run an unverified download
+	if hex.EncodeToString(hash.Sum(nil)) != checksums[target] {
+		return fmt.Errorf("checksum mismatch for %s", url)
 	}
 
 	zr, err := zip.NewReader(zf, size)
@@ -125,7 +143,7 @@ func installDeno(installPath string, version string) (err error) {
 	return errors.New("deno binary not found in the install package")
 }
 
-func getDenoDownloadURL(version string) (string, error) {
+func getDenoTarget() (string, error) {
 	var arch string
 	var os string
 
@@ -149,7 +167,7 @@ func getDenoDownloadURL(version string) (string, error) {
 		return "", errors.New("unsupported os: " + runtime.GOOS)
 	}
 
-	return fmt.Sprintf("https://github.com/denoland/deno/releases/download/v%s/deno-%s-%s.zip", version, arch, os), nil
+	return arch + "-" + os, nil
 }
 
 func validateDenoVersion(denoPath, want string) error {

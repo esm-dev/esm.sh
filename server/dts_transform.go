@@ -127,7 +127,7 @@ func transformDTS(ctx *BuildContext, dts string, buildArgsPrefix string, transfo
 	if canceled := transform.ctx.Err(); canceled != nil {
 		err = canceled
 	}
-	if err == nil || err != storage.ErrNotFound {
+	if err != storage.ErrNotFound {
 		return
 	}
 
@@ -149,7 +149,7 @@ func transformDTS(ctx *BuildContext, dts string, buildArgsPrefix string, transfo
 	deps := map[string]*dtsFile{}
 	resolutions := map[dtsResolutionKey]dtsResolution{}
 
-	err = parseDts(dtsContent, buffer, func(specifier string, kind TsImportKind, position int) (resolvedSpecifier string, resolveErr error) {
+	err = parseDts(dtsContent, buffer, func(specifier string, kind TsImportKind) (resolvedSpecifier string, resolveErr error) {
 		if err := transform.ctx.Err(); err != nil {
 			return "", err
 		}

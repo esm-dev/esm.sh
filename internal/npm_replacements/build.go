@@ -5,6 +5,7 @@ import (
 	"embed"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -55,22 +56,13 @@ func build() {
 		specifier := strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(path, "src/"), ".mjs"), "/index")
 		npmReplacements[specifier] = NpmReplacement{
 			ESM:  ret.Code,
-			IIFE: concatBytes(concatBytes([]byte("(()=>{"), regexpExportAsExpr.ReplaceAll(bytes.ReplaceAll(bytes.TrimSpace(ret.Code), []byte("export{"), []byte("return{")), []byte("$2:$1"))), []byte("})()")),
+			IIFE: slices.Concat([]byte("(()=>{"), regexpExportAsExpr.ReplaceAll(bytes.ReplaceAll(bytes.TrimSpace(ret.Code), []byte("export{"), []byte("return{")), []byte("$2:$1")), []byte("})()")),
 		}
 		return nil
 	})
 	if err != nil {
 		panic(err)
 	}
-}
-
-// concatBytes concatenates two byte slices.
-func concatBytes(a, b []byte) []byte {
-	al, bl := len(a), len(b)
-	c := make([]byte, al+bl)
-	copy(c, a)
-	copy(c[al:], b)
-	return c
 }
 
 func walkEmbedFS(dir string, fn func(path string) error) error {

@@ -56,10 +56,6 @@ func (p EsmPath) String() string {
 	return p.PackageId()
 }
 
-func parseEsmPath(npmrc *NpmRC, pathname string) (esm EsmPath, extraQuery string, exactVersion bool, target string, xArgs *BuildArgs, err error) {
-	return parseEsmPathContext(context.Background(), npmrc, pathname)
-}
-
 func parseEsmPathContext(ctx context.Context, npmrc *NpmRC, pathname string) (esm EsmPath, extraQuery string, exactVersion bool, target string, xArgs *BuildArgs, err error) {
 	esm, extraQuery, exactVersion, target, xArgs, err = parseEsmPathSyntax(pathname)
 	if err != nil || exactVersion {

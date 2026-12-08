@@ -12,7 +12,7 @@ func init() {
 	// [warning] all fetches share the default transport: a dependency tree opens many connections to one
 	// registry, and a tarball download has no client timeout, so a stalled server must not hang it
 	transport := http.DefaultTransport.(*http.Transport)
-	transport.MaxIdleConnsPerHost = 16
+	transport.MaxIdleConnsPerHost = 64
 	transport.ResponseHeaderTimeout = 30 * time.Second
 }
 
@@ -43,9 +43,6 @@ func (c *fetchClient) Fetch(url *url.URL, header http.Header) (resp *http.Respon
 
 // FetchWithContext sends an HTTP GET request with cancellation support.
 func (c *fetchClient) FetchWithContext(ctx context.Context, url *url.URL, header http.Header) (resp *http.Response, err error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	if c.userAgent != "" {
 		if header == nil {
 			header = make(http.Header)
@@ -56,10 +53,6 @@ func (c *fetchClient) FetchWithContext(ctx context.Context, url *url.URL, header
 	if err != nil {
 		return nil, err
 	}
-	req.Host = url.Host
-	req.Proto = "HTTP/1.1"
-	req.ProtoMajor = 1
-	req.ProtoMinor = 1
 	req.Header = header
 	return c.Do(req)
 }

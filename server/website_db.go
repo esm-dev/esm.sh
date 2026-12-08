@@ -423,7 +423,10 @@ func (db *websiteDB) reserve(uid int64, login, name string) (string, error) {
 		sites := tx.Bucket(websiteRecords)
 		if name != "" {
 			id = login + "-" + name
-			if sites.Get([]byte(id)) != nil {
+			if data := sites.Get([]byte(id)); data != nil {
+				if record, err := decodeWebsiteRecord(data); err == nil && record.owner == uid {
+					return nil
+				}
 				return errWebsiteNameTaken
 			}
 			return (websiteRecord{owner: uid}).save(tx, id, true)

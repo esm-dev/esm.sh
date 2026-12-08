@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -114,5 +115,29 @@ func TestFrameworkDevImports(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestLocalWebsiteWithoutDeployLimits(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{"index.html": "home", "a:b.txt": "colon"}
+	for i := range 101 {
+		files[fmt.Sprintf("p%d.txt", i)] = "page"
+	}
+	if runtime.GOOS == "windows" {
+		delete(files, "a:b.txt")
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := NewHandler(Config{AppDir: dir})
+	for name, want := range files {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest("GET", "/"+name, nil))
+		if w.Code != 200 || w.Body.String() != want {
+			t.Errorf("%s: got %d %q", name, w.Code, w.Body.String())
+		}
 	}
 }

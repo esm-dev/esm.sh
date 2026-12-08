@@ -151,7 +151,7 @@ func updateImportMap(specifiers []string, all bool, noPrompt bool, noSRI bool, d
 							break
 						}
 					}
-					if typeAttr == "importmap" {
+					if strings.EqualFold(typeAttr, "importmap") {
 						start, end = offset, offset
 						if tokenizer.Next() == html.TextToken {
 							end += len(tokenizer.Raw())
@@ -196,7 +196,7 @@ func updateImportMap(specifiers []string, all bool, noPrompt bool, noSRI bool, d
 		if erro != nil {
 			return erro
 		}
-		return os.WriteFile(indexHtml, buf.Bytes(), fi.Mode())
+		return replaceFileAt(indexHtml, buf.Bytes(), fi.Mode().Perm())
 	} else {
 		importMap := importmap.Blank()
 		if err := setImportMapDefaultCDN(importMap); err != nil {
@@ -355,6 +355,17 @@ func addImports(im *importmap.ImportMap, imports []importmap.Import, all bool, n
 	return true
 }
 
+// subModuleState is the state of a row in the sub-module picker:
+// idle -> loading -> added | failed, added -> idle (removed), failed -> loading (retry)
+type subModuleState uint8
+
+const (
+	subModuleIdle subModuleState = iota
+	subModuleAdded
+	subModuleLoading
+	subModuleFailed
+)
+
 type subModuleSelectUI struct {
 	term         *termRaw
 	im           *importmap.ImportMap
@@ -362,8 +373,9 @@ type subModuleSelectUI struct {
 	noSRI        bool
 	cursor       int
 	subModules   []string
-	state        []uint8 // 0 - not added, 1 - added, 2 - loading, 3 - error
+	state        []subModuleState
 	spinnerIndex int
+	mu           sync.Mutex
 	spinnerTimer *time.Timer
 	spinnerChars []string
 	termHeight   int
@@ -373,8 +385,8 @@ func (ui *subModuleSelectUI) init(subModules []string) {
 	ui.subModules = make([]string, len(subModules)+1)
 	ui.subModules[0] = "."
 	copy(ui.subModules[1:], subModules)
-	ui.state = make([]uint8, len(ui.subModules))
-	ui.state[0] = 1
+	ui.state = make([]subModuleState, len(ui.subModules))
+	ui.state[0] = subModuleAdded
 	ui.spinnerChars = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 	_, height, err := ui.term.GetSize()
 	if err == nil {
@@ -386,65 +398,65 @@ func (ui *subModuleSelectUI) show() {
 	ui.render(false)
 
 	defer func() {
+		ui.mu.Lock()
 		ui.clearLines()
 		if ui.spinnerTimer != nil {
 			ui.spinnerTimer.Stop()
 			ui.spinnerTimer = nil
 		}
+		ui.mu.Unlock()
 	}()
+
+	// [warning] the add goroutines and the spinner timer share the state and the terminal with the key loop
+	add := func(i int) {
+		specifier := ui.toSpecifier(i, true)
+		ui.state[i] = subModuleLoading
+		if ui.spinnerTimer == nil {
+			ui.spinnerTimer = time.AfterFunc(200*time.Millisecond, ui.spin)
+		}
+		go func() {
+			_, errors := ui.im.AddImportFromSpecifier(specifier, ui.noSRI)
+			ui.mu.Lock()
+			if len(errors) > 0 {
+				ui.state[i] = subModuleFailed
+			} else {
+				ui.state[i] = subModuleAdded
+			}
+			ui.mu.Unlock()
+		}()
+	}
 
 	for {
 		key := ui.term.Next()
+		ui.mu.Lock()
 		switch key {
 		case 3, 27: // Ctrl+C, Escape
 			ui.clearLines()
 			os.Stdout.WriteString(term.Dim("Aborted.\n"))
 			term.ShowCursor()
 			os.Exit(0)
-			return
 		case 13: // Enter
 			if !ui.isPending() {
+				ui.mu.Unlock()
 				return
 			}
 		case 32: // Space
-			state := ui.state[ui.cursor]
-			switch state {
-			case 0, 3:
-				// add
-				cur := ui.cursor
-				ui.state[cur] = 2
-				ui.startSpinner()
-				go func() {
-					_, errors := ui.im.AddImportFromSpecifier(ui.toSpecifier(cur, true), ui.noSRI)
-					if len(errors) > 0 {
-						ui.state[cur] = 3
-					} else {
-						ui.state[cur] = 1
-					}
-				}()
-			case 1:
+			switch ui.state[ui.cursor] {
+			case subModuleIdle, subModuleFailed:
+				add(ui.cursor)
+			case subModuleAdded:
 				// remove
 				ui.im.Imports.Delete(ui.toSpecifier(ui.cursor, false))
-				ui.state[ui.cursor] = 0
+				ui.state[ui.cursor] = subModuleIdle
 			}
 			ui.render(true)
 		case 'a':
-			for i := range ui.subModules {
-				state := ui.state[i]
-				specifier := ui.toSpecifier(i, true)
-				if state == 0 || state == 3 {
-					ui.state[i] = 2
-					ui.startSpinner()
-					go func() {
-						_, errors := ui.im.AddImportFromSpecifier(specifier, ui.noSRI)
-						if len(errors) > 0 {
-							ui.state[i] = 3
-						} else {
-							ui.state[i] = 1
-						}
-					}()
+			for i, state := range ui.state {
+				if state == subModuleIdle || state == subModuleFailed {
+					add(i)
 				}
 			}
+			ui.render(true)
 		case 65, 16, 'p': // Up, ctrl+p, p
 			if ui.cursor > 0 {
 				ui.cursor--
@@ -456,24 +468,28 @@ func (ui *subModuleSelectUI) show() {
 				ui.render(true)
 			}
 		}
+		ui.mu.Unlock()
 	}
 }
 
-func (ui *subModuleSelectUI) startSpinner() {
-	if ui.spinnerTimer != nil {
-		ui.spinnerTimer.Stop()
+// spin redraws the list while imports are loading.
+func (ui *subModuleSelectUI) spin() {
+	ui.mu.Lock()
+	defer ui.mu.Unlock()
+	if ui.spinnerTimer == nil {
+		return
 	}
-	fps := 5
-	ui.spinnerTimer = time.AfterFunc(time.Second/time.Duration(fps), ui.startSpinner)
-	ui.spinnerIndex++
-	if ui.spinnerIndex >= len(ui.spinnerChars) {
-		ui.spinnerIndex = 0
-	}
+	ui.spinnerIndex = (ui.spinnerIndex + 1) % len(ui.spinnerChars)
 	ui.render(true)
+	if ui.isPending() {
+		ui.spinnerTimer.Reset(200 * time.Millisecond)
+	} else {
+		ui.spinnerTimer = nil
+	}
 }
 
 func (ui *subModuleSelectUI) isPending() bool {
-	return slices.Contains(ui.state, 2)
+	return slices.Contains(ui.state, subModuleLoading)
 }
 
 func (ui *subModuleSelectUI) clearLines() {
@@ -516,17 +532,17 @@ func (ui *subModuleSelectUI) render(resetCursor bool) {
 		stdout.Write(CR)
 		term.ClearLineRight()
 		switch state {
-		case 0:
+		case subModuleIdle:
 			if index == ui.cursor {
 				stdout.WriteString("○")
 			} else {
 				stdout.WriteString(term.Dim("○"))
 			}
-		case 1:
+		case subModuleAdded:
 			stdout.WriteString(term.Green("✔"))
-		case 2:
+		case subModuleLoading:
 			stdout.WriteString(term.Dim(ui.spinnerChars[ui.spinnerIndex]))
-		case 3:
+		case subModuleFailed:
 			stdout.WriteString(term.Red("✖︎"))
 		}
 		stdout.Write([]byte{' '})

@@ -39,7 +39,7 @@ func purgeCommand() error {
 	if _, err := importmap.SpecifierPath(specifier); err != nil {
 		return err
 	}
-	api, err := authenticatedAPI("")
+	api, err := authenticatedAPI()
 	// [warning] servers without GitHub OAuth accept purges without a token.
 	if err != nil && !errors.Is(err, errNotLoggedIn) {
 		return err

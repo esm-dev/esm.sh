@@ -267,7 +267,7 @@ func (s *websiteServer) serve(w http.ResponseWriter, r *http.Request, id string,
 			return
 		}
 	}
-	website.ServeFiles(w, r, files, version, immutable, "", func(ctx context.Context, name string) ([]byte, error) {
+	website.ServeFiles(w, r, files, version, immutable, func(ctx context.Context, name string) ([]byte, error) {
 		return s.builtFile(ctx, prefix+strconv.Itoa(version), name, files, version)
 	})
 }

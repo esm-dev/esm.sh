@@ -1,6 +1,5 @@
 const registry = new Map();
 const watchers = new Map();
-const messageQueue = [];
 const keepAliveTimeout = 30_000;
 const reload = () => location.reload();
 
@@ -8,7 +7,7 @@ const reload = () => location.reload();
 let ws = null;
 
 /** connect to the dev server */
-function connect(recoveryMode) {
+function connect() {
   const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/@hmr-ws`;
   const socket = new WebSocket(wsUrl);
   const ping = (callback) => {
@@ -34,12 +33,8 @@ function connect(recoveryMode) {
 
   socket.addEventListener("open", () => {
     ws = socket;
-    if (recoveryMode) {
-      for (const id of watchers.keys()) {
-        socket.send("watch:" + id);
-      }
-    } else {
-      messageQueue.splice(0, messageQueue.length).forEach((msg) => socket.send(msg));
+    for (const id of watchers.keys()) {
+      if (id !== "*") socket.send("watch:" + id);
     }
     setTimeout(keepAlive, keepAliveTimeout);
     console.log("%c[HMR]", "color:#999", "listening for file changes...");
@@ -49,7 +44,7 @@ function connect(recoveryMode) {
     if (ws !== null) {
       ws = null;
       console.log("[HMR] closed.");
-      connect(true);
+      connect();
     } else {
       ping(() => location.reload());
     }
@@ -68,20 +63,9 @@ function connect(recoveryMode) {
         );
         watchers.get(id)?.forEach((cb) => cb(kind, id));
         watchers.get("*")?.forEach((cb) => cb(kind, id));
-      } else if (command[0] === "error") {
-        console.error("[HMR]", command.slice(1).join(":"));
       }
     }
   });
-}
-
-/** send message to the dev server */
-function sendMessage(msg) {
-  if (ws?.readyState === WebSocket.OPEN) {
-    ws.send(msg);
-  } else {
-    messageQueue.push(msg);
-  }
 }
 
 /** watch for file changes */
@@ -96,8 +80,9 @@ function watch(id, callback) {
       callbacks.push(callback);
     } else {
       watchers.set(id, [callback]);
-      if (id !== "*") {
-        sendMessage("watch:" + id);
+      // a closed socket sends all watchers when it opens again
+      if (id !== "*" && ws?.readyState === WebSocket.OPEN) {
+        ws.send("watch:" + id);
       }
     }
   }

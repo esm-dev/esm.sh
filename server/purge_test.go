@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -72,9 +73,7 @@ func TestPurgePackageCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	setCacheItem("npm:example@latest", &npm.PackageJSON{Version: "1.0.0"}, time.Minute)
-	setCacheItem("404:example@latest", "boom", time.Minute)
 	setCacheItem("npm:example@1.0.0", &npm.PackageJSON{Version: "1.0.0"}, time.Minute)
-	setCacheItem("404:example@1.0.0", "boom", time.Minute)
 	// a raw semver range and the registry-scoped date cache must be dropped too
 	setCacheItem("npm:example@^1.0.0", &npm.PackageJSON{Version: "1.0.0"}, time.Minute)
 	setCacheItem(testNpmRegistry+"example@date=2024-01-01", &npm.PackageJSON{Version: "1.0.0"}, time.Minute)
@@ -130,9 +129,7 @@ func TestPurgePackageCache(t *testing.T) {
 	// registry-scoped date cache
 	for _, key := range []string{
 		"npm:example@1.0.0",
-		"404:example@1.0.0",
 		"npm:example@latest",
-		"404:example@latest",
 		"npm:example@^1.0.0",
 		testNpmRegistry + "example@date=2024-01-01",
 		testNpmRegistry + "example@1.0.0",
@@ -597,7 +594,7 @@ func TestPurgeRejectsUnsafePackage(t *testing.T) {
 		t.Fatalf("directory outside npm store was removed: %v", err)
 	}
 	for _, pathname := range []string{"/pr/../../../victim@abc1234", "/pkg.pr.new/../victim@abc1234", "/pr/@scope/../victim@abc1234", "/pr/pkg\\..\\victim@abc1234"} {
-		if _, _, _, _, _, err := parseEsmPath(newTestNpmRC(), pathname); err == nil {
+		if _, _, _, _, _, err := parseEsmPathContext(context.Background(), newTestNpmRC(), pathname); err == nil {
 			t.Errorf("accepted unsafe path %q", pathname)
 		}
 	}
@@ -846,13 +843,8 @@ func TestPurgeRouteRegressions(t *testing.T) {
 		}
 	})
 
-	t.Run("negative cache", func(t *testing.T) {
-		key := "404:purge-missing@latest"
-		setCacheItem(key, "package not found", time.Minute)
-		t.Cleanup(func() {
-			deleteCacheItem(key)
-			deleteCacheItemsWithPrefix("npm:purge-missing@")
-		})
+	t.Run("resolution only", func(t *testing.T) {
+		t.Cleanup(func() { deleteCacheItemsWithPrefix("npm:purge-missing@") })
 		res := post(`{"specifier":"purge-missing"}`, token(42))
 		if res.Code != 200 {
 			t.Fatalf("HTTP %d: %s", res.Code, res.Body.String())
@@ -861,7 +853,7 @@ func TestPurgeRouteRegressions(t *testing.T) {
 		if err := json.Unmarshal(res.Body.Bytes(), &report); err != nil {
 			t.Fatal(err)
 		}
-		if report.Version != "1.0.0" || !report.ResolutionOnly || !slices.Contains(report.CacheKeys, key) {
+		if report.Version != "1.0.0" || !report.ResolutionOnly {
 			t.Fatalf("unexpected purge report: %+v", report)
 		}
 	})

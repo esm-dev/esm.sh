@@ -80,7 +80,7 @@ Run website hosting on one server instance. The registry is a local database, so
 
 On a website host, `/?rev=1` serves the first release and `/about?rev=1` serves its About page. Pages of a release load local scripts, styles, import-map targets, images, and media of the same release. Omit `rev` to follow the latest deployment.
 
-For local development, set `ESM_SH_ORIGIN=http://localhost:8080` in the CLI environment. The default `websiteHost` is `localhost`, so browsers open `http://<appid>.localhost:8080/` without DNS setup. Only hosts whose subdomain is an app ID are served as websites; other hosts reach the CDN.
+For local development, run `esm.sh config set cdn http://localhost:8080`. The default `websiteHost` is `localhost`, so browsers open `http://<appid>.localhost:8080/` without DNS setup. Only hosts whose subdomain is an app ID are served as websites; other hosts reach the CDN.
 
 ### Deploy API
 
@@ -97,7 +97,7 @@ curl -H "Authorization: Bearer $SESSION" -H "Content-Type: application/gzip" \
 
 ## Run the Server Locally
 
-You will need [Go](https://golang.org/dl) 1.25+ to compile and run the server.
+You will need [Go](https://golang.org/dl) 1.26+ to compile and run the server.
 
 ```bash
 go run server/esmd/main.go --config=config.json
@@ -163,7 +163,7 @@ Available environment variables:
 - `CLOUDFLARE_API_TOKEN`: The Cloudflare API token with Cache Purge permission. Both Cloudflare settings are required to enable edge purging.
 - `SOURCEMAP`: Generate source map for built JS/CSS files, default is `true`.
 - `STORAGE_TYPE`: The storage type, available values are ["fs", "s3"], default is "fs".
-- `STORAGE_ENDPOINT`: The storage endpoint, default is "~/.esmd/storage".
+- `STORAGE_ENDPOINT`: The storage endpoint, default is "{workDir}/storage".
 - `STORAGE_REGION`: The region for S3 storage.
 - `STORAGE_ACCESS_KEY_ID`: The access key for S3 storage.
 - `STORAGE_SECRET_ACCESS_KEY`: The secret key for S3 storage.

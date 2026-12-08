@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -214,5 +215,55 @@ func TestLookupClosestFileParent(t *testing.T) {
 	got, exists, err := lookupClosestFile("index.html")
 	if err != nil || !exists || got != filename {
 		t.Fatalf("lookup = %q, %v, %v", got, exists, err)
+	}
+}
+
+func TestUpdateImportMapCaseInsensitiveType(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Chdir(t.TempDir())
+	source := `<head><script type="ImportMap">{"imports":{"local":"./local.js"}}</script></head>`
+	if err := os.WriteFile("index.html", []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := updateImportMap(nil, false, true, true, false); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile("index.html")
+	if err != nil || strings.Count(strings.ToLower(string(got)), "importmap") != 1 || !strings.Contains(string(got), `"local": "./local.js"`) {
+		t.Fatalf("expected one import map: %s (%v)", got, err)
+	}
+}
+
+func TestUpdateImportMapKeepsSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need extra privileges on Windows")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("real.html", []byte(`<head></head>`), 0664); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod("real.html", 0664); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real.html", "index.html"); err != nil {
+		t.Fatal(err)
+	}
+	if err := updateImportMap(nil, false, true, true, false); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat("index.html"); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("index.html is no longer a symlink", err)
+	}
+	got, err := os.ReadFile("real.html")
+	if err != nil || !strings.Contains(string(got), `<script type="importmap">`) {
+		t.Fatalf("symlink target not updated: %s (%v)", got, err)
+	}
+	if info, err := os.Stat("real.html"); err != nil || info.Mode().Perm() != 0664 {
+		t.Fatal("file mode changed", info.Mode(), err)
 	}
 }

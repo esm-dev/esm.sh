@@ -233,13 +233,11 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 					writeJSONError(w, 429, "too many purge requests, please try again later")
 					return
 				}
-				cacheKeys := deleteCacheItemsWithPrefix("404:" + esmPath.PkgName + "@")
-				keys, err := negativeCache.delete("404:"+npmrc.getRegistryByPackageName(esmPath.PkgName).Registry+esmPath.PkgName+"@", true)
+				cacheKeys, err := negativeCache.delete("404:"+npmrc.getRegistryByPackageName(esmPath.PkgName).Registry+esmPath.PkgName+"@", true)
 				if err != nil {
 					writeJSONError(w, 500, "failed to purge cache: "+err.Error())
 					return
 				}
-				cacheKeys = append(cacheKeys, keys...)
 				esmPath, _, exactVersion, _, _, err := parseEsmPathContext(r.Context(), npmrc, pathname)
 				if err != nil {
 					if writePathResolutionError(w, r, err, true) {
@@ -458,10 +456,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			if DEBUG {
 				cacheTtl = 0
 			}
-			filename := "embed/" + pathname[1:] + ".ts"
-			if pathname == "/run" {
-				filename = "embed/tsx.ts"
-			}
+			const filename = "embed/tsx.ts"
 			js, err := withCache(filename+"?"+target, time.Duration(cacheTtl)*time.Second, func() (js []byte, _ string, err error) {
 				data, err := embedFS.ReadFile(filename)
 				if err != nil {
@@ -657,13 +652,13 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			return
 		}
 
-		if !config.AllowList.IsEmpty() && !config.AllowList.IsPackageAllowed(esmPath.PackageId()) {
+		if !config.AllowList.IsPackageAllowed(esmPath.PackageId()) {
 			header.Set("Cache-Control", "public, max-age=3600")
 			writeStatus(w, 403, "forbidden")
 			return
 		}
 
-		if !config.BanList.IsEmpty() && config.BanList.IsPackageBanned(esmPath.PackageId()) {
+		if config.BanList.IsPackageBanned(esmPath.PackageId()) {
 			header.Set("Cache-Control", "public, max-age=3600")
 			writeStatus(w, 403, "forbidden")
 			return
@@ -742,6 +737,66 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 		// parse the query
 		// todo: validate query
 		query := r.URL.Query()
+
+		// serveBuildJS writes a built module, for both a stored build and a fresh build of the same URL.
+		serveBuildJS := func(f io.ReadCloser, size int64, savePath string, buildPath string, isCJS func() bool) {
+			header.Set("Content-Type", ctJavaScript)
+			exports := parseExportsQuery(query)
+			if query.Has("worker") {
+				f.Close()
+				moduleUrl := origin + buildPath
+				if len(exports) > 0 && !isCJS() {
+					moduleUrl += "?exports=" + strings.Join(exports, ",")
+				}
+				writeBody(w, fmt.Appendf(nil, workerFactoryTemplate, moduleUrl, moduleUrl))
+				return
+			}
+			if len(exports) > 0 {
+				xxh := xxhash.New()
+				xxh.Write([]byte(strings.Join(exports, ",")))
+				exportsPath := "exports" + strings.TrimSuffix(strings.TrimPrefix(savePath, "modules"), ".mjs") + "_" + base64.RawURLEncoding.EncodeToString(xxh.Sum(nil)) + ".mjs"
+				f2, stat, err := esmStorage.Get(exportsPath)
+				if err == nil {
+					f.Close()
+					header.Set("Content-Length", fmt.Sprintf("%d", stat.Size()))
+					writeReader(w, f2)
+					return
+				}
+				if err != storage.ErrNotFound {
+					f.Close()
+					logger.Errorf("storage.get(%s): %v", exportsPath, err)
+					writeStatus(w, 500, "Storage error, please try again")
+					return
+				}
+				// [warning] a CJS build has no named exports to shake, serve the full module
+				if !isCJS() {
+					code, err := io.ReadAll(f)
+					f.Close()
+					if err != nil {
+						writeStatus(w, 500, err.Error())
+						return
+					}
+					target := esbuild.ES2022
+					for seg := range strings.SplitSeq(buildPath, "/") {
+						if t, ok := targets[seg]; ok {
+							target = t
+							break
+						}
+					}
+					ret, err := treeShake(npmrc, esmPath.Package(), code, exports, target)
+					if err != nil {
+						writeStatus(w, 500, err.Error())
+						return
+					}
+					// note: the source map is dropped
+					go esmStorage.Put(exportsPath, bytes.NewReader(ret))
+					writeBody(w, ret)
+					return
+				}
+			}
+			header.Set("Content-Length", fmt.Sprintf("%d", size))
+			writeReader(w, f)
+		}
 		// `?no-dts` only drops the `X-TypeScript-Types` header, it never changes the module
 		noDts := query.Has("no-dts") || query.Has("no-check")
 
@@ -1230,7 +1285,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 						return
 					}
 					header.Set("Content-Type", ctJavaScript)
-					writeBody(w, concatBytes([]byte("export default "), jsonData))
+					writeBody(w, slices.Concat([]byte("export default "), jsonData))
 					return
 				}
 				writeReader(w, content)
@@ -1271,71 +1326,11 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 					} else if strings.HasSuffix(pathname, ".css") {
 						header.Set("Content-Type", ctCSS)
 					} else {
-						header.Set("Content-Type", ctJavaScript)
-						// check `?exports` query
-						jsIndentSet := set.New[string]()
-						if query.Has("exports") {
-							for p := range strings.SplitSeq(query.Get("exports"), ",") {
-								p = strings.TrimSpace(p)
-								if isJsIdentifier(p) {
-									jsIndentSet.Add(p)
-								}
-							}
-						}
-						exports := jsIndentSet.Values()
-						sort.Strings(exports)
-						if query.Has("worker") {
-							defer f.Close()
-							moduleUrl := origin + pathname
-							if len(exports) > 0 {
-								moduleUrl += "?exports=" + strings.Join(exports, ",")
-							}
-							writeBody(w, fmt.Appendf(nil,
-								`export default function workerFactory(injectOrOptions) { const options = typeof injectOrOptions === "string" ? { inject: injectOrOptions }: injectOrOptions ?? {}; const { inject, name = "%s" } = options; const blob = new Blob(['import * as $module from "%s";', inject].filter(Boolean), { type: "application/javascript" }); return new Worker(URL.createObjectURL(blob), { type: "module", name })}`,
-								moduleUrl,
-								moduleUrl,
-							))
-							return
-						}
-						if len(exports) > 0 {
-							defer f.Close()
-							xxh := xxhash.New()
-							xxh.Write([]byte(strings.Join(exports, ",")))
-							savePath = "exports" + strings.TrimSuffix(strings.TrimPrefix(savePath, "modules"), ".mjs") + "_" + base64.RawURLEncoding.EncodeToString(xxh.Sum(nil)) + ".mjs"
-							f2, stat, err := esmStorage.Get(savePath)
-							if err == nil {
-								header.Set("Content-Length", fmt.Sprintf("%d", stat.Size()))
-								writeReader(w, f2)
-								return
-							}
-							if err != storage.ErrNotFound {
-								logger.Errorf("storage.get(%s): %v", savePath, err)
-								writeStatus(w, 500, "Storage error, please try again")
-								return
-							}
-							code, err := io.ReadAll(f)
-							if err != nil {
-								writeStatus(w, 500, err.Error())
-								return
-							}
-							target := esbuild.ES2022
-							// check target in the pathname
-							for seg := range strings.SplitSeq(pathname, "/") {
-								if t, ok := targets[seg]; ok {
-									target = t
-									break
-								}
-							}
-							ret, err := treeShake(npmrc, esmPath.Package(), code, exports, target)
-							if err != nil {
-								writeStatus(w, 500, err.Error())
-								return
-							}
-							// note: the source map is dropped
-							go esmStorage.Put(savePath, bytes.NewReader(ret))
-							writeBody(w, ret)
-							return
-						}
+						serveBuildJS(f, stat.Size(), savePath, pathname, func() bool {
+							meta, ok, _ := (&BuildContext{metaDB: metaDB, path: pathname}).Exists()
+							return ok && meta.CJS
+						})
+						return
 					}
 					if pathKind == EsmDts {
 						defer f.Close()
@@ -1463,6 +1458,8 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 					conditions = append(conditions, p)
 				}
 			}
+			// [warning] the build path sorts the conditions, keep the same order for the resolver
+			slices.Sort(conditions)
 		}
 
 		// check `?external` query
@@ -1493,6 +1490,10 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 
 		if xArgs != nil {
 			buildArgs = *xArgs
+		} else if pathKind == EsmBuild {
+			// [warning] a build path has its options in the path, a query must not change an immutable response
+			buildArgs = BuildArgs{}
+			externalAll = asteriskPrefix
 		}
 
 		// build and return the types(.d.ts) file
@@ -1577,7 +1578,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			return
 		}
 
-		if xArgs == nil {
+		if xArgs == nil && pathKind != EsmBuild {
 			externalRequire := query.Has("external-require")
 			// workaround: force "unocss/preset-icons" to external `require` calls
 			if !externalRequire && esmPath.PkgName == "@unocss/preset-icons" {
@@ -1589,13 +1590,15 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 		}
 
 		bundleMode := BundleDefault
-		if (query.Has("bundle") && query.Get("bundle") != "false") || query.Has("bundle-all") || query.Has("bundle-deps") || query.Has("standalone") {
+		if pathKind == EsmBuild {
+			// the bundle mode comes from the path
+		} else if (query.Has("bundle") && query.Get("bundle") != "false") || query.Has("bundle-all") || query.Has("bundle-deps") || query.Has("standalone") {
 			bundleMode = BundleDeps
 		} else if query.Has("no-bundle") || query.Get("bundle") == "false" {
 			bundleMode = BundleFalse
 		}
 
-		dev := query.Has("dev")
+		dev := query.Has("dev") && pathKind != EsmBuild
 		// force react/jsx-dev-runtime and react-refresh into `dev` mode
 		if !dev && (((esmPath.PkgName == "react" || esmPath.PkgName == "vue") && stripEntryModuleExt(esmPath.SubPath) == "jsx-dev-runtime") || esmPath.PkgName == "react-refresh") {
 			dev = true
@@ -1692,6 +1695,12 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 						}
 					}
 				}
+				// [warning] a purge moves the install away during a build, that missing file is not a cacheable 404
+				if strings.Contains(msg, "no such file or directory") && !existsDir(path.Join(npmrc.StoreDir(), esmPath.PackageId())) {
+					header.Set("Cache-Control", "no-store")
+					writeStatus(w, 500, "the package was purged during the build, please try again")
+					return
+				}
 				if msg == "could not resolve build entry" || strings.HasSuffix(msg, " not found") || strings.Contains(msg, "is not exported from package") || strings.Contains(msg, "no such file or directory") {
 					header.Set("Cache-Control", ccTenMinutes)
 					writeStatus(w, 404, msg)
@@ -1721,10 +1730,6 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 				header.Set("Cache-Control", ccImmutable)
 			} else {
 				header.Set("Cache-Control", fmt.Sprintf(ccNpmQuery, config.NpmQueryCacheTTL))
-			}
-			if r.Method == http.MethodHead {
-				writeBody(w, []byte{})
-				return
 			}
 			writeBody(w, []byte("export default null;\n"))
 			return
@@ -1810,9 +1815,6 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			if buildMeta.CSSInJS {
 				metaJson["cssInJS"] = true
 			}
-			if buildMeta.TypesOnly {
-				metaJson["typesOnly"] = true
-			}
 			integrity := buildMeta.Integrity
 			// compute the integrity from the original js if it's not set in the build meta
 			if len(buildMeta.Integrity) == 0 || !strings.HasPrefix(buildMeta.Integrity, "sha384-") {
@@ -1851,18 +1853,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			return
 		}
 
-		// check `?exports` query
-		jsIdentSet := set.New[string]()
-		if query.Has("exports") {
-			for p := range strings.SplitSeq(query.Get("exports"), ",") {
-				p = strings.TrimSpace(p)
-				if isJsIdentifier(p) {
-					jsIdentSet.Add(p)
-				}
-			}
-		}
-		exports := jsIdentSet.Values()
-		sort.Strings(exports)
+		exports := parseExportsQuery(query)
 
 		// if the path is `ESMBuild`, return the built js/css content
 		if pathKind == EsmBuild {
@@ -1905,55 +1896,8 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			} else if endsWith(savePath, ".map") {
 				header.Set("Content-Type", ctJSON)
 			} else {
-				header.Set("Content-Type", ctJavaScript)
-				if query.Has("worker") {
-					defer f.Close()
-					moduleUrl := origin + build.Path()
-					if !buildMeta.CJS && len(exports) > 0 {
-						moduleUrl += "?exports=" + strings.Join(exports, ",")
-					}
-					writeBody(w, fmt.Appendf(nil,
-						`export default function workerFactory(injectOrOptions) { const options = typeof injectOrOptions === "string" ? { inject: injectOrOptions }: injectOrOptions ?? {}; const { inject, name = "%s" } = options; const blob = new Blob(['import * as $module from "%s";', inject].filter(Boolean), { type: "application/javascript" }); return new Worker(URL.createObjectURL(blob), { type: "module", name })}`,
-						moduleUrl,
-						moduleUrl,
-					))
-					return
-				}
-				if !noDts && buildMeta.Dts != "" {
-					header.Set("X-TypeScript-Types", origin+buildMeta.Dts)
-					header.Set("Access-Control-Expose-Headers", "X-TypeScript-Types")
-				}
-				if !buildMeta.CJS && len(exports) > 0 {
-					defer f.Close()
-					xxh := xxhash.New()
-					xxh.Write([]byte(strings.Join(exports, ",")))
-					savePath = "exports" + strings.TrimSuffix(strings.TrimPrefix(savePath, "modules"), ".mjs") + "_" + base64.RawURLEncoding.EncodeToString(xxh.Sum(nil)) + ".mjs"
-					f2, stat, err := esmStorage.Get(savePath)
-					if err == nil {
-						header.Set("Content-Length", fmt.Sprintf("%d", stat.Size()))
-						writeReader(w, f2)
-						return
-					}
-					if err != storage.ErrNotFound {
-						logger.Errorf("storage.get(%s): %v", savePath, err)
-						writeStatus(w, 500, "Storage error, please try again")
-						return
-					}
-					code, err := io.ReadAll(f)
-					if err != nil {
-						writeStatus(w, 500, err.Error())
-						return
-					}
-					ret, err := treeShake(npmrc, esmPath.Package(), code, exports, targets[target])
-					if err != nil {
-						writeStatus(w, 500, err.Error())
-						return
-					}
-					go esmStorage.Put(savePath, bytes.NewReader(ret))
-					// note: the source map is dropped
-					writeBody(w, ret)
-					return
-				}
+				serveBuildJS(f, fi.Size(), savePath, build.Path(), func() bool { return buildMeta.CJS })
+				return
 			}
 			header.Set("Content-Length", fmt.Sprintf("%d", fi.Size()))
 			writeReader(w, f)
@@ -1968,11 +1912,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			if !buildMeta.CJS && len(exports) > 0 {
 				moduleUrl += "?exports=" + strings.Join(exports, ",")
 			}
-			fmt.Fprintf(buf,
-				`export default function workerFactory(injectOrOptions) { const options = typeof injectOrOptions === "string" ? { inject: injectOrOptions }: injectOrOptions ?? {}; const { inject, name = "%s" } = options; const blob = new Blob(['import * as $module from "%s";', inject].filter(Boolean), { type: "application/javascript" }); return new Worker(URL.createObjectURL(blob), { type: "module", name })}`,
-				moduleUrl,
-				moduleUrl,
-			)
+			fmt.Fprintf(buf, workerFactoryTemplate, moduleUrl, moduleUrl)
 		} else {
 			if len(buildMeta.Imports) > 0 && !query.Has("exports") {
 				for _, dep := range buildMeta.Imports {
@@ -2014,10 +1954,6 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			header.Set("Cache-Control", fmt.Sprintf(ccNpmQuery, config.NpmQueryCacheTTL))
 		}
 		header.Set("Content-Type", ctJavaScript)
-		if r.Method == http.MethodHead {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
 		writeBody(w, buf.Bytes())
 	})
 }
@@ -2084,4 +2020,20 @@ func errorJS(w http.ResponseWriter, message string) {
 
 func getCSSEntryRedirectURL(origin string, esmPath EsmPath, cssEntry string) string {
 	return origin + "/" + esmPath.PackageId() + utils.NormalizePathname(cssEntry)
+}
+
+const workerFactoryTemplate = `export default function workerFactory(injectOrOptions) { const options = typeof injectOrOptions === "string" ? { inject: injectOrOptions }: injectOrOptions ?? {}; const { inject, name = "%s" } = options; const blob = new Blob(['import * as $module from "%s";', inject].filter(Boolean), { type: "application/javascript" }); return new Worker(URL.createObjectURL(blob), { type: "module", name })}`
+
+// parseExportsQuery returns the sorted names of the `?exports` query.
+func parseExportsQuery(query url.Values) []string {
+	names := set.New[string]()
+	for p := range strings.SplitSeq(query.Get("exports"), ",") {
+		p = strings.TrimSpace(p)
+		if isJsIdentifier(p) {
+			names.Add(p)
+		}
+	}
+	exports := names.Values()
+	sort.Strings(exports)
+	return exports
 }

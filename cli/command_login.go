@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 )
@@ -27,7 +26,7 @@ func loginCommand() error {
 	if len(args) != 0 {
 		return errors.New(strings.TrimSpace(loginHelpMessage))
 	}
-	origin, err := apiOrigin(os.Getenv("ESM_SH_ORIGIN"))
+	origin, err := apiOrigin()
 	if err != nil {
 		return err
 	}

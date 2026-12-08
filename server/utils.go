@@ -162,18 +162,3 @@ func appendVaryHeader(header http.Header, key string) {
 		header.Set("Vary", vary+", "+key)
 	}
 }
-
-// concatBytes concatenates two byte slices.
-func concatBytes(a, b []byte) []byte {
-	al, bl := len(a), len(b)
-	if al == 0 {
-		return b[0:]
-	}
-	if bl == 0 {
-		return a[0:]
-	}
-	c := make([]byte, al+bl)
-	copy(c, a)
-	copy(c[al:], b)
-	return c
-}

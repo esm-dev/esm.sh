@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -300,47 +299,11 @@ func ToTypesPackageName(pkgName string) string {
 	return "@types/" + pkgName
 }
 
-// IsStableVersion returns true if the version is a stable release (not experimental, beta, alpha, etc.)
-func IsStableVersion(version string) bool {
-	v := strings.ToLower(version)
-	// Check for common prerelease identifiers
-	prereleaseKeywords := []string{
-		"experimental", "beta", "alpha", "rc", "pre", "preview", "canary", "dev", "nightly",
-		"snapshot", "test", "unstable", "next", "latest", "edge", "insiders",
-	}
-
-	for _, keyword := range prereleaseKeywords {
-		if strings.Contains(v, keyword) {
-			return false
-		}
-	}
-
-	// Additional check for semver prerelease pattern (e.g., 1.0.0-alpha.1)
-	if strings.Contains(version, "-") {
-		parts := strings.Split(version, "-")
-		if len(parts) > 1 {
-			prereleaseId := strings.ToLower(parts[1])
-			// Check if the prerelease identifier starts with a known prerelease keyword
-			for _, keyword := range prereleaseKeywords {
-				if strings.HasPrefix(prereleaseId, keyword) {
-					return false
-				}
-			}
-			// Also check if the entire prerelease identifier is a known keyword
-			if slices.Contains(prereleaseKeywords, prereleaseId) {
-				return false
-			}
-		}
-	}
-
-	return true
-}
-
 // ResolveVersionByTime finds the highest stable version published before or at the given time.
 func ResolveVersionByTime(metadata *PackageMetadata, targetTime time.Time) (string, error) {
 	var latest *semver.Version
 	for version, timeStr := range metadata.Time {
-		if _, exists := metadata.Versions[version]; !exists || !IsStableVersion(version) {
+		if _, exists := metadata.Versions[version]; !exists {
 			continue
 		}
 		publishTime, err := time.Parse(time.RFC3339, timeStr)
@@ -348,7 +311,7 @@ func ResolveVersionByTime(metadata *PackageMetadata, targetTime time.Time) (stri
 			continue
 		}
 		// [warning] compare versions instead of publish times, a backport of an older major is published later
-		if v, err := semver.NewVersion(version); err == nil && (latest == nil || v.GreaterThan(latest)) {
+		if v, err := semver.NewVersion(version); err == nil && v.Prerelease() == "" && (latest == nil || v.GreaterThan(latest)) {
 			latest = v
 		}
 	}

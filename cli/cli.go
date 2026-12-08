@@ -68,6 +68,10 @@ func Run() {
 				return
 			}
 		}
+		if os.Args[1] != "--help" && os.Args[1] != "-h" && os.Args[1] != "help" {
+			err = fmt.Errorf("unknown command %q\n\n%s", os.Args[1], cliHelpMessage)
+			break
+		}
 		fmt.Print(cliHelpMessage)
 	}
 	if err != nil {

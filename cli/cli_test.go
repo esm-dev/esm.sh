@@ -39,7 +39,10 @@ func TestCommandExitStatus(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	t.Setenv("ESM_SH_ORIGIN", "https://cdn.example")
+	os.Mkdir(filepath.Join(home, ".esm.sh"), 0700)
+	if err := os.WriteFile(filepath.Join(home, ".esm.sh", "config"), []byte("cdn = https://cdn.example\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		args []string
 		html string
@@ -169,7 +172,7 @@ func TestInitTemplates(t *testing.T) {
 						greetingFile = "App." + framework
 						if lang == "js" {
 							w := httptest.NewRecorder()
-							website.ServeFiles(w, httptest.NewRequest("GET", "/?rev=1", nil), map[string][]byte{"index.html": index}, 1, true, "", nil)
+							website.ServeFiles(w, httptest.NewRequest("GET", "/?rev=1", nil), map[string][]byte{"index.html": index}, 1, true, nil)
 							if !strings.Contains(w.Body.String(), `"./App.`+framework+`?rev=1"`) {
 								t.Errorf("saved website does not pin its %s component", framework)
 							}

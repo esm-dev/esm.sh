@@ -21,15 +21,10 @@ type apiClient struct {
 	token  string
 }
 
-func apiOrigin(origin string) (string, error) {
-	if origin == "" {
-		var err error
-		origin, err = configuredCDNOrigin()
-		if err != nil {
-			return "", err
-		}
-	} else if origin = normalizeOrigin(origin); origin == "" {
-		return "", errors.New("ESM_SH_ORIGIN must be a URL origin with a domain name")
+func apiOrigin() (string, error) {
+	origin, err := configuredCDNOrigin()
+	if err != nil {
+		return "", err
 	}
 	if strings.HasPrefix(origin, "http://") {
 		u, _ := url.Parse(origin)
@@ -40,8 +35,8 @@ func apiOrigin(origin string) (string, error) {
 	return origin, nil
 }
 
-func authenticatedAPI(originOverride string) (apiClient, error) {
-	origin, err := apiOrigin(originOverride)
+func authenticatedAPI() (apiClient, error) {
+	origin, err := apiOrigin()
 	if err != nil {
 		return apiClient{}, err
 	}

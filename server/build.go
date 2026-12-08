@@ -298,7 +298,7 @@ func (ctx *BuildContext) buildPath() {
 		"/%s%s/%s%s/%s.mjs",
 		asteriskPrefix,
 		esm.PackageId(),
-		ctx.getBuildArgsPrefix(ctx.target == "types"),
+		ctx.getBuildArgsPrefix(false),
 		ctx.target,
 		name,
 	)
@@ -995,7 +995,8 @@ func (ctx *BuildContext) buildModule(analyzeMode bool) (meta *BuildMeta, include
 								if strings.HasSuffix(resolvedFilename, ".css") {
 									return esbuild.OnResolveResult{Path: resolvedFilename}, nil
 								}
-								pkgDir := path.Join(ctx.wd, "node_modules", pkgName)
+								// [warning] a GitHub package may import itself by its package.json name, the files are under the repo name
+								pkgDir := ctx.getPkgFullPath("")
 								short := strings.TrimPrefix(resolvedFilename, pkgDir)[1:]
 								probe := args.PluginData == probeResolve
 								if analyzeMode && !probe && resolvedFilename != entryModuleFilename && strings.HasPrefix(args.Importer, pkgDir) {
@@ -1556,21 +1557,13 @@ REBUILD:
 						header.WriteString(`import __Process$ from "node:process";`)
 						header.WriteByte('\n')
 					} else if ctx.isBrowserTarget() {
-						if len(ctx.pkgJson.Browser) > 0 {
-							var excluded bool
-							if name, ok := ctx.pkgJson.Browser["process"]; ok {
-								excluded = name == ""
-							} else if name, ok := ctx.pkgJson.Browser["node:process"]; ok {
-								excluded = name == ""
-							}
-							if excluded {
-								header.WriteString(`const __Process$ = globalThis.process;`)
-								header.WriteByte('\n')
-							} else {
-								header.WriteString(`import __Process$ from "/node/process.mjs";`)
-								header.WriteByte('\n')
-								imports.Add("/node/process.mjs")
-							}
+						name, ok := ctx.pkgJson.Browser["process"]
+						if !ok {
+							name, ok = ctx.pkgJson.Browser["node:process"]
+						}
+						if ok && name == "" {
+							header.WriteString(`const __Process$ = globalThis.process;`)
+							header.WriteByte('\n')
 						} else {
 							header.WriteString(`import __Process$ from "/node/process.mjs";`)
 							header.WriteByte('\n')
@@ -1614,7 +1607,7 @@ REBUILD:
 					}
 				}
 				if ids.Has("__setImmediate$") {
-					header.WriteString(`var __setImmediate$ = (cb, ...args) => ( { $t: setTimeout(cb, 0, ...args), [Symbol.dispose](){ clearTimeout(this.t) } });`)
+					header.WriteString(`var __setImmediate$ = (cb, ...args) => ( { $t: setTimeout(cb, 0, ...args), [Symbol.dispose](){ clearTimeout(this.$t) } });`)
 					header.WriteByte('\n')
 				}
 				if ids.Has("__clearImmediate$") {
@@ -1877,12 +1870,7 @@ REBUILD:
 			var sourceMap map[string]any
 			if json.Unmarshal(file.Contents, &sourceMap) == nil {
 				if mapping, ok := sourceMap["mappings"].(string); ok {
-					fixedMapping := make([]byte, ctx.smOffset+len(mapping))
-					for i := 0; i < ctx.smOffset; i++ {
-						fixedMapping[i] = ';'
-					}
-					copy(fixedMapping[ctx.smOffset:], mapping)
-					sourceMap["mappings"] = string(fixedMapping)
+					sourceMap["mappings"] = strings.Repeat(";", ctx.smOffset) + mapping
 				}
 				buf := &bytes.Buffer{}
 				if json.NewEncoder(buf).Encode(sourceMap) == nil {
@@ -2034,9 +2022,6 @@ func (ctx *BuildContext) install() (err error) {
 				err = ctx.npmrc.installDependenciesContext(ctx.Context(), ctx.wd, &npm.PackageJSON{Dependencies: map[string]string{"@swc/helpers": v}}, false, ctx.args.Deps)
 			}
 		}
-	}
-	if err != nil {
-		return
 	}
 	return
 }

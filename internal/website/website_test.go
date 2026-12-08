@@ -73,13 +73,13 @@ func TestAppID(t *testing.T) {
 func TestServeFilesPaths(t *testing.T) {
 	files := map[string][]byte{"index.html": []byte("home"), "about.html": []byte("about"), "docs/index.html": []byte("docs")}
 	res := httptest.NewRecorder()
-	ServeFiles(res, httptest.NewRequest("GET", "/docs?version=2", nil), files, 0, false, "", nil)
+	ServeFiles(res, httptest.NewRequest("GET", "/docs?version=2", nil), files, 0, false, nil)
 	if res.Code != 302 || res.Header().Get("Location") != "/docs/?version=2" {
 		t.Errorf("/docs: %d %s", res.Code, res.Header().Get("Location"))
 	}
 	for path, want := range map[string]string{"/": "home", "/about": "about", "/docs/": "docs"} {
 		res := httptest.NewRecorder()
-		ServeFiles(res, httptest.NewRequest("GET", path, nil), files, 0, false, "", nil)
+		ServeFiles(res, httptest.NewRequest("GET", path, nil), files, 0, false, nil)
 		if res.Code != 200 || !strings.Contains(res.Body.String(), want) {
 			t.Errorf("%s: %d %s", path, res.Code, res.Body)
 		}
@@ -155,7 +155,7 @@ func TestPinnedHTML(t *testing.T) {
 		t.Error("kept stale integrity", out)
 	}
 	res := httptest.NewRecorder()
-	ServeFiles(res, httptest.NewRequest("GET", "//docs?x=1", nil), map[string][]byte{"docs/index.html": nil}, 0, false, "", nil)
+	ServeFiles(res, httptest.NewRequest("GET", "//docs?x=1", nil), map[string][]byte{"docs/index.html": nil}, 0, false, nil)
 	if res.Header().Get("Location") != "/docs/?x=1" {
 		t.Error("redirect:", res.Header().Get("Location"))
 	}

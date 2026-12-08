@@ -665,7 +665,7 @@ func (s3 *s3Storage) sign(req *http.Request) {
 }
 
 func (s3 *s3Storage) shouldUseFSCache(name string) bool {
-	return s3.fsCache != nil && name != "websites.db" && !isMetaKey(name) && !strings.HasPrefix(name, "npm-resolution-slots/") && !strings.HasSuffix(name, ".mjs.map")
+	return s3.fsCache != nil && name != "websites.db" && !isMetaKey(name) && !strings.HasSuffix(name, ".mjs.map")
 }
 
 // isLocalKey reports whether the key is saved in the local cache only.

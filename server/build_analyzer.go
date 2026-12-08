@@ -116,22 +116,9 @@ func (ctx *BuildContext) analyzeSplitting() {
 				splitting = ctx.splitting.Values()
 			}
 			// write the splitting result to 'splitting.txt'
-			sizeStr := strconv.FormatUint(uint64(len(splitting)), 10)
-			bufSize := len(sizeStr) + 1
-			for _, s := range splitting {
-				bufSize += len(s) + 1
-			}
-			buf := make([]byte, bufSize)
-			i := copy(buf, sizeStr)
-			buf[i] = '\n'
-			i++
-			for _, s := range splitting {
-				i += copy(buf[i:], s)
-				buf[i] = '\n'
-				i++
-			}
+			buf := strings.Join(append([]string{strconv.Itoa(len(splitting))}, splitting...), "\n")
 			// readers don't take the lock, so write a temp file and rename it
-			if os.WriteFile(splittingTxtPath+".tmp", buf[0:bufSize-1], 0644) == nil {
+			if os.WriteFile(splittingTxtPath+".tmp", []byte(buf), 0644) == nil {
 				os.Rename(splittingTxtPath+".tmp", splittingTxtPath)
 			}
 		}()

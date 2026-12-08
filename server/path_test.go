@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"testing"
 	"time"
@@ -14,7 +15,7 @@ func TestParsePrPackagePath(t *testing.T) {
 		for _, prefix := range []string{"/pr/", "/pkg.pr.new/"} {
 			for _, version := range []string{"abc1234", "main"} {
 				t.Run(prefix+name+"@"+version, func(t *testing.T) {
-					esm, _, exact, target, _, err := parseEsmPath(nil, prefix+name+"@"+version+"/es2022/pkg.mjs")
+					esm, _, exact, target, _, err := parseEsmPathContext(context.Background(), nil, prefix+name+"@"+version+"/es2022/pkg.mjs")
 					if err != nil || exact != (version == "abc1234") || !esm.PrPrefix || esm.PkgName != name || esm.PkgVersion != "abc1234" || esm.SubPath != "pkg" || target != "es2022" {
 						t.Fatalf("parse: %+v, exact=%v, target=%q, err=%v", esm, exact, target, err)
 					}
@@ -25,7 +26,7 @@ func TestParsePrPackagePath(t *testing.T) {
 }
 
 func TestParsePrPackagePathAtInSubPath(t *testing.T) {
-	esm, _, exact, _, _, err := parseEsmPath(nil, "/pr/owner/repo/@scope/pkg@abc1234/assets/logo@2x.png")
+	esm, _, exact, _, _, err := parseEsmPathContext(context.Background(), nil, "/pr/owner/repo/@scope/pkg@abc1234/assets/logo@2x.png")
 	if err != nil || !exact || esm.PkgName != "owner/repo/@scope/pkg" || esm.PkgVersion != "abc1234" || esm.SubPath != "assets/logo@2x.png" {
 		t.Fatalf("parse: %+v, exact=%v, err=%v", esm, exact, err)
 	}
@@ -35,7 +36,7 @@ func TestParsePrPackagePathInvalid(t *testing.T) {
 	for _, name := range []string{"owner/", "owner/repo/", "owner//pkg", "owner/../pkg", "../repo", "owner/..", "owner/repo/../pkg", "owner/repo/@scope/..", "owner\\repo"} {
 		for _, prefix := range []string{"/pr/", "/pkg.pr.new/"} {
 			pathname := prefix + name + "@abc1234"
-			if _, _, _, _, _, err := parseEsmPath(nil, pathname); err == nil {
+			if _, _, _, _, _, err := parseEsmPathContext(context.Background(), nil, pathname); err == nil {
 				t.Errorf("accepted invalid path %q", pathname)
 			}
 		}
@@ -71,7 +72,7 @@ func TestParseEsmPathGithubVersion(t *testing.T) {
 	} {
 		t.Run(test.version, func(t *testing.T) {
 			t.Cleanup(func() { deleteCacheItem("gh/" + repo + "@" + test.version) })
-			esm, _, exact, _, _, err := parseEsmPath(nil, "/gh/"+repo+"@"+test.version)
+			esm, _, exact, _, _, err := parseEsmPathContext(context.Background(), nil, "/gh/"+repo+"@"+test.version)
 			if test.want == "" {
 				if err == nil {
 					t.Fatal("expected an unmatched version error")

@@ -74,8 +74,8 @@ function run() {
             body: stringify({ lang, code, target, jsxImportSource, minify: true }),
           });
           const ret: any = await res.json();
-          if (ret.error) {
-            throw new Error(ret.error.message);
+          if (!res.ok) {
+            throw new Error(ret.message);
           }
           js = ret.code;
         }

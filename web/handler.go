@@ -17,10 +17,9 @@ import (
 )
 
 type Config struct {
-	AppDir   string
-	Fallback string
-	Dev      bool
-	CDN      string
+	AppDir string
+	Dev    bool
+	CDN    string
 }
 
 type Handler struct {
@@ -37,7 +36,7 @@ func NewHandler(config Config) *Handler {
 	if config.AppDir == "" {
 		config.AppDir = "."
 	}
-	return &Handler{config: config}
+	return &Handler{config: config, dir: website.Directory{NoLimits: true}}
 }
 
 func (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -102,7 +101,7 @@ func (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	website.ServeFiles(w, r, files, 0, false, s.config.Fallback, func(ctx context.Context, name string) ([]byte, error) {
+	website.ServeFiles(w, r, files, 0, false, func(ctx context.Context, name string) ([]byte, error) {
 		ext := path.Ext(name)
 		refresh := framework != "" && website.IsModule(ext) && ext != ".svelte" && ext != ".vue"
 		if !refresh && !website.NeedsBuild(name, files[name], 0) {

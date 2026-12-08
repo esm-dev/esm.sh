@@ -718,3 +718,30 @@ func TestHasSideEffects(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveTypesVersions(t *testing.T) {
+	wd := t.TempDir()
+	pkgDir := filepath.Join(wd, "node_modules", "example")
+	for _, filename := range []string{"index.js", "index.d.ts", "ts4.9/index.d.ts", "ts4.10/index.d.ts", "any/index.d.ts"} {
+		os.MkdirAll(filepath.Dir(filepath.Join(pkgDir, filename)), 0755)
+		if err := os.WriteFile(filepath.Join(pkgDir, filename), []byte("export {};"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for want, typesVersions := range map[string]map[string]any{
+		"./ts4.10/index.d.ts": {
+			">=4.9":  map[string]any{"index.d.ts": []any{"ts4.9/index.d.ts"}},
+			">=4.10": map[string]any{"index.d.ts": []any{"ts4.10/index.d.ts"}},
+		},
+		"./any/index.d.ts": {"*": map[string]any{"index.d.ts": []any{"any/index.d.ts"}}},
+	} {
+		esm := EsmPath{PkgName: "example", PkgVersion: "1.0.0"}
+		ctx := &BuildContext{
+			wd: wd, target: "es2022", esmPath: esm,
+			pkgJson: &npm.PackageJSON{Name: "example", Version: "1.0.0", Main: "./index.js", Types: "./index.d.ts", TypesVersions: typesVersions},
+		}
+		if entry := ctx.resolveEntry(esm); entry.types != want {
+			t.Errorf("types = %q, want %q", entry.types, want)
+		}
+	}
+}

@@ -39,9 +39,10 @@ Commands:
   add [...imports]      Add imports to the "importmap" script in index.html
   config [subcommand]   Manage CLI settings
   login                 Sign in with GitHub
+  whoami                Show the signed-in GitHub username
   serve [directory]     Run a no-build website on localhost
   deploy [directory]    Deploy a no-build website
-  purge <package|url>   Purge the cache for a package
+  purge <specifier>     Purge the cache for a package
   tidy                  Clean up and optimize the "importmap" script in index.html
   version               Show the esm.sh CLI version
 
@@ -57,6 +58,8 @@ Run `esm.sh config set cdn <origin>` to change the cdn origin. Default is `https
 ```sh
 esm.sh config set cdn https://cdn.example.com
 ```
+
+`login`, `whoami`, `deploy`, and `purge` use the saved CDN too. The login token is saved per CDN.
 
 For `add`, and `tidy`, the import map’s `config.cdn` takes precedence over the saved CDN.
 

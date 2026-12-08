@@ -102,7 +102,7 @@ type AllowList struct {
 	Scopes   []string `json:"scopes"`
 }
 
-// LoadConfig loads config from the given file. Panic if failed to load.
+// LoadConfig loads config from the given file.
 func LoadConfig(filename string) (*Config, error) {
 	data, err := os.ReadFile(filename)
 	if err != nil {

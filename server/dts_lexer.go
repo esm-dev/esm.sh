@@ -35,7 +35,7 @@ const (
 )
 
 // a simple dts lexer for resolving import path
-func parseDts(r io.Reader, w *bytes.Buffer, resolve func(specifier string, kind TsImportKind, position int) (resovledPath string, err error)) (err error) {
+func parseDts(r io.Reader, w *bytes.Buffer, resolve func(specifier string, kind TsImportKind) (resovledPath string, err error)) (err error) {
 	var multiLineComment bool
 	var importOrExportDeclFound bool
 	var importOrExportDeclDepth int
@@ -45,7 +45,7 @@ func parseDts(r io.Reader, w *bytes.Buffer, resolve func(specifier string, kind 
 		if quoteEnd < 0 {
 			return false, nil
 		}
-		res, err := resolve(string(stmt[quoteStart+1:quoteEnd]), kind, w.Len()+quoteStart+1)
+		res, err := resolve(string(stmt[quoteStart+1:quoteEnd]), kind)
 		if err != nil {
 			return true, err
 		}
@@ -97,7 +97,7 @@ func parseDts(r io.Reader, w *bytes.Buffer, resolve func(specifier string, kind 
 				if format == "path" {
 					kind = TsReferencePath
 				}
-				res, err := resolve(specifier, kind, w.Len())
+				res, err := resolve(specifier, kind)
 				if err != nil {
 					return err
 				}
@@ -120,6 +120,16 @@ func parseDts(r io.Reader, w *bytes.Buffer, resolve func(specifier string, kind 
 				}
 				stmt, trimedLeftSpaces := trimSpace(rawStmt)
 				w.Write(trimedLeftSpaces)
+				// [warning] a block comment may lead a statement after `;`, skip it to see the `import` or `export`
+				for bytes.HasPrefix(stmt, bytesCommentStart) {
+					end := bytes.Index(stmt[2:], bytesCommentEnd)
+					if end < 0 {
+						break
+					}
+					w.Write(stmt[:end+4])
+					stmt, trimedLeftSpaces = trimSpace(stmt[end+4:])
+					w.Write(trimedLeftSpaces)
+				}
 				if len(stmt) > 0 {
 					// [warning] a specifier may follow a `from` that ends the previous line
 					afterFrom := false
@@ -195,8 +205,7 @@ func parseDts(r io.Reader, w *bytes.Buffer, resolve func(specifier string, kind 
 									if after < len(stmt) && (stmt[after] == '\'' || stmt[after] == '"') {
 										end := findDtsStringEnd(stmt, after)
 										if end > after+1 {
-											position := w.Len() + rewritten.Len() + after + 1 - last
-											res, err := resolve(string(stmt[after+1:end]), TsImportCall, position)
+											res, err := resolve(string(stmt[after+1:end]), TsImportCall)
 											if err != nil {
 												return err
 											}

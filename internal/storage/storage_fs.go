@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 type fsStorage struct {
@@ -58,7 +59,7 @@ func (fs *fsStorage) Stat(key string) (stat Stat, err error) {
 	}
 	fi, err := fs.root.Lstat(filename)
 	if err != nil {
-		if os.IsNotExist(err) || strings.HasSuffix(err.Error(), "not a directory") {
+		if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) {
 			return nil, ErrNotFound
 		}
 		return nil, err
@@ -82,7 +83,7 @@ func (fs *fsStorage) Get(key string) (content io.ReadCloser, stat Stat, err erro
 		return
 	}
 	file, err := fs.root.Open(filename)
-	if err != nil && (os.IsNotExist(err) || strings.HasSuffix(err.Error(), "not a directory")) {
+	if err != nil && (os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR)) {
 		err = ErrNotFound
 	}
 	if err != nil {
@@ -131,7 +132,10 @@ func (fs *fsStorage) write(key string, content io.Reader, exclusive bool) (err e
 	}
 	defer fs.root.Remove(tmpfile)
 
-	_, err = io.Copy(file, content)
+	// [warning] sync before the rename, a crash must not leave an empty file under an immutable key
+	if _, err = io.Copy(file, content); err == nil {
+		err = file.Sync()
+	}
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}

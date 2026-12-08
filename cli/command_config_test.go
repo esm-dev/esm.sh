@@ -17,7 +17,6 @@ func TestConfigCommand(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	t.Setenv("ESM_SH_ORIGIN", "")
 	const origin = "https://cdn.example:8443"
 	for _, tc := range []struct {
 		args    string
@@ -49,10 +48,7 @@ func TestConfigCommand(t *testing.T) {
 	if err := os.WriteFile(file, []byte("cdnOrigin = https://cdn.example\nfuture = true\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := apiOrigin(""); got != "https://cdn.example" || err != nil {
-		t.Fatal(got, err)
-	}
-	if got, err := apiOrigin(origin); got != origin || err != nil {
+	if got, err := apiOrigin(); got != "https://cdn.example" || err != nil {
 		t.Fatal(got, err)
 	}
 	if err := configCommand([]string{"unset", "cdn"}, io.Discard); err != nil {
@@ -62,11 +58,10 @@ func TestConfigCommand(t *testing.T) {
 	if err != nil || string(data) != "future = true\n" {
 		t.Fatalf("unexpected saved config: %s, %v", data, err)
 	}
-	t.Setenv("ESM_SH_ORIGIN", "")
 	if err := configCommand([]string{"set", "cdn", "http://cdn.example"}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := apiOrigin(""); err == nil {
+	if _, err := apiOrigin(); err == nil {
 		t.Fatal("accepted a public HTTP origin for an authenticated command")
 	}
 }
