@@ -60,9 +60,23 @@ myapp/
 ## Write code
 
 - Reference local files with relative paths and full extensions: `import { App } from "./App.tsx"`, `<script type="module" src="./main.tsx">`.
-- Import packages by bare name and add them to the import map: `esm.sh add dayjs@1`. Do not run `npm install`.
+- Import packages by bare name. Do not run `npm install`.
 - JSX needs `PKG/jsx-runtime` in the import map (`react/jsx-runtime`, `preact/jsx-runtime`).
 - Tailwind CSS: put `@import "tailwindcss";` in any stylesheet and link it. Classes are scanned from the site files.
+
+## Add packages
+
+Run `esm.sh add` in the site directory to add packages to the import map in `index.html`. It pins exact versions, adds dependencies under `scopes`, and adds `integrity` hashes.
+
+```sh
+esm.sh add --no-prompt dayjs@1 zod@3     # add packages
+esm.sh add --no-prompt react/jsx-runtime # add a sub-module
+esm.sh add --all react                   # add all sub-modules
+esm.sh add -D react                      # download modules into vendor/ (no CDN at runtime)
+esm.sh tidy                              # clean up and optimize the import map
+```
+
+Use `--no-prompt` when no one can answer prompts. Use `--no-sri` to skip `integrity`.
 
 ## Routes
 
@@ -103,6 +117,6 @@ esm.sh deploy --name=blog ./myapp  # <github-user>-blog
 ## Rules
 
 - Do not add a bundler, `package.json`, or build script. The site directory is the deploy output.
-- Pin exact package versions in the import map.
+- Add packages with `esm.sh add` so the import map gets exact versions.
 - Load each framework once. Use the `*` prefix or `?external` so dependencies share the import-map copy.
 - Test with `esm.sh serve` before `esm.sh deploy`.
