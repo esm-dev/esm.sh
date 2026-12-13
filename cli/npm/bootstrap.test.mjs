@@ -1,63 +1,83 @@
-import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
+import { afterAll, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
-const source = readFileSync(new URL("bin/esm.sh", import.meta.url), "utf8");
+const root = mkdtempSync(join(tmpdir(), "esm.sh-bootstrap-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const pkg = JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf8"));
+pkg.version = "0.1.1";
+
+function fixture(name) {
+  const dir = join(root, name);
+  mkdirSync(dir);
+  writeFileSync(join(dir, "package.json"), JSON.stringify(pkg));
+  for (const file of pkg.files) {
+    cpSync(new URL(file, import.meta.url), join(dir, file), { recursive: true });
+  }
+  return dir;
+}
 
 for (const platform of ["darwin", "linux", "win32"]) {
   for (const arch of ["arm64", "x64"]) {
-    test(`bootstrap ${platform}-${arch}`, async () => {
-      const extension = platform === "win32" ? ".exe" : "";
-      const calls = [];
-      let installed = false;
-      const modules = {
-        child_process: { execFileSync: (path, args) => calls.push(["exec", path, args]) },
-        fs: {
-          existsSync: () => installed,
-          readFileSync: () => JSON.stringify({ version: "0.1.1" }),
-          createWriteStream: (path) => { calls.push(["write", path]); return {}; },
-          chmodSync: (path, mode) => calls.push(["chmod", path, mode]),
-        },
-        stream: { Writable: { toWeb: (stream) => stream } },
-        path: { join: (...parts) => parts.join("/") },
-      };
-      const require = Object.assign((id) => modules[id], {
-        resolve: (id) => { calls.push(["resolve", id]); throw new Error("missing optional package"); },
-      });
-      const context = {
-        require,
-        __dirname: "/package/bin",
-        process: { platform, arch, argv: ["node", "esm.sh", "--version"], exit: (code) => { throw new Error(`exit ${code}`); } },
-        console,
-        DecompressionStream: class {},
-        fetch: async (url) => {
-          calls.push(["fetch", url]);
-          return { ok: true, body: { pipeThrough: () => ({ pipeTo: async () => { installed = true; } }) } };
-        },
-      };
-      await runInNewContext(source, context);
-      const binPath = "/package/bin/esm.sh" + (extension || ".bin");
-      expect(calls).toContainEqual(["resolve", `@esm.sh/cli-${platform}-${arch}/bin/esm.sh${extension}`]);
-      expect(calls).toContainEqual(["fetch", `https://github.com/esm-dev/esm.sh/releases/download/v0.1.1/cli-${platform}-${arch}${extension}.gz`]);
-      expect(calls).toContainEqual(["chmod", binPath, 0o755]);
-      expect(calls).toContainEqual(["exec", binPath, ["--version"]]);
-      calls.length = 0;
-      await runInNewContext(source, { ...context });
-      expect(calls).toEqual([["exec", binPath, ["--version"]]]);
+    test(`bootstrap ${platform}-${arch}`, () => {
+      const cwd = fixture(`${platform}-${arch}`);
+      const result = spawnSync("node", ["--input-type=module", "-e", `
+        import assert from "node:assert/strict";
+        import childProcess from "node:child_process";
+        import { existsSync, readFileSync } from "node:fs";
+        import { syncBuiltinESMExports } from "node:module";
+        import { gzipSync } from "node:zlib";
+
+        Object.defineProperty(process, "platform", { value: "${platform}" });
+        Object.defineProperty(process, "arch", { value: "${arch}" });
+        const { cached, download, nativeBinary } = await import("./bin/binary.mjs");
+        assert.throws(nativeBinary, { code: "MODULE_NOT_FOUND" });
+        assert.ok(cached.endsWith("esm.sh${platform === "win32" ? ".exe" : ".bin"}"));
+        let body = gzipSync("bad").subarray(0, 7);
+        let calls = 0;
+        globalThis.fetch = async (url) => {
+          calls++;
+          assert.equal(url, "https://github.com/esm-dev/esm.sh/releases/download/v0.1.1/cli-${platform}-${arch}${platform === "win32" ? ".exe" : ""}.gz");
+          return new Response(body);
+        };
+        await assert.rejects(download());
+        body = gzipSync("");
+        await assert.rejects(download(), /Empty CLI download/);
+        assert.ok(!existsSync(cached) && !existsSync(cached + "." + process.pid));
+
+        body = gzipSync("working");
+        process.argv.push("esm.sh", "--version");
+        let runs = 0;
+        childProcess.execFileSync = (path, args) => {
+          runs++;
+          assert.equal(path, cached);
+          assert.deepEqual(args, ["--version"]);
+          assert.equal(readFileSync(path, "utf8"), "working");
+        };
+        syncBuiltinESMExports();
+        await import("./${pkg.bin["esm.sh"]}");
+        await import("./${pkg.bin["esm.sh"]}?retry");
+        assert.equal(runs, 2);
+        assert.equal(calls, 3);
+      `], { cwd, encoding: "utf8" });
+      expect(result.status, result.stderr).toBe(0);
     });
   }
 }
 
-test("bootstrap preserves the native command exit status", () => {
-  const require = Object.assign((id) => ({
-    child_process: { execFileSync: () => { throw Object.assign(new Error("failed"), { status: 23 }); } },
-    fs: { existsSync: () => true },
-    stream: {},
-    path: { join: (...parts) => parts.join("/") },
-  })[id], { resolve: () => "/native" });
-  expect(() => runInNewContext(source, {
-    require,
-    __dirname: "/package/bin",
-    process: { platform: "linux", arch: "x64", argv: [], exit: (code) => { throw new Error(`exit ${code}`); } },
-  })).toThrow("exit 23");
+test("postinstall uses the native package and preserves the command exit status", () => {
+  const cwd = fixture("native");
+  const dir = join(cwd, "node_modules", "@esm.sh", `cli-${process.platform}-${process.arch}`, "bin");
+  mkdirSync(dir, { recursive: true });
+  const ext = process.platform === "win32" ? ".exe" : "";
+  cpSync(process.execPath, join(dir, "esm.sh" + ext));
+  const [node, script] = pkg.scripts.postinstall.split(" ");
+  const install = spawnSync(node, [script], { cwd, encoding: "utf8" });
+  expect(install.status, install.stderr).toBe(0);
+  const command = join(cwd, pkg.bin["esm.sh"]);
+  const result = spawnSync(ext ? node : command, [...(ext ? [command] : []), "-e", "process.exit(23)"], { cwd });
+  expect(result.status).toBe(23);
 });
