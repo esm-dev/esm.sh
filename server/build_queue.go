@@ -15,11 +15,21 @@ type BuildQueue struct {
 	lock        sync.Mutex
 	tasks       map[string]*buildTask
 	pending     list.List
-	resumes     []*buildTask // released builds waiting to take a slot back
+	resumes     list.List
 	running     int
 	concurrency int
 	timeout     time.Duration
 }
+
+type taskState uint8
+
+const (
+	taskPending taskState = iota
+	taskRunning
+	taskReleased
+	taskResuming
+	taskFinished
+)
 
 type buildTask struct {
 	queue       *BuildQueue
@@ -30,7 +40,7 @@ type buildTask struct {
 	meta        *BuildMeta
 	err         error
 	waitClients int
-	slot        bool // holds a build slot
+	state       taskState
 	createdAt   time.Time
 	startedAt   time.Time
 	elem        *list.Element
@@ -86,9 +96,10 @@ func (q *BuildQueue) Build(ctx context.Context, build *BuildContext) (*BuildMeta
 	defer func() {
 		q.lock.Lock()
 		task.waitClients--
-		if task.waitClients == 0 && task.startedAt.IsZero() {
+		if task.waitClients == 0 && task.state == taskPending {
 			delete(q.tasks, task.path)
 			q.pending.Remove(task.elem)
+			task.state = taskFinished
 		}
 		q.lock.Unlock()
 	}()
@@ -140,8 +151,8 @@ func (q *BuildQueue) Snapshot() []map[string]any {
 func (task *buildTask) release() {
 	q := task.queue
 	q.lock.Lock()
-	if task.slot {
-		task.slot = false
+	if task.state == taskRunning {
+		task.state = taskReleased
 		q.running--
 		q.scheduleLocked()
 	}
@@ -152,24 +163,20 @@ func (task *buildTask) release() {
 func (task *buildTask) acquire() {
 	q := task.queue
 	q.lock.Lock()
-	select {
-	case <-task.done:
-		// a finished (timed out) task never takes a slot back, its build only exits
-		q.lock.Unlock()
-		return
-	default:
-	}
-	// parallel resolver callbacks of one build may wait at the same time, queue the task only once
-	if task.slot {
-		q.lock.Unlock()
-		return
-	}
-	resume := task.resume
-	if resume == nil {
+	var resume chan struct{}
+	switch task.state {
+	case taskReleased:
+		task.state = taskResuming
 		resume = make(chan struct{})
 		task.resume = resume
-		q.resumes = append(q.resumes, task)
+		task.elem = q.resumes.PushBack(task)
 		q.scheduleLocked()
+	case taskResuming:
+		// Parallel resolver callbacks must share one slot.
+		resume = task.resume
+	default:
+		q.lock.Unlock()
+		return
 	}
 	q.lock.Unlock()
 	select {
@@ -180,10 +187,9 @@ func (task *buildTask) acquire() {
 
 // scheduleLocked resumes released builds, then starts pending tasks while capacity is available.
 func (q *BuildQueue) scheduleLocked() {
-	for q.running < q.concurrency && len(q.resumes) > 0 {
-		task := q.resumes[0]
-		q.resumes = slices.Delete(q.resumes, 0, 1)
-		task.slot = true
+	for q.running < q.concurrency && q.resumes.Len() > 0 {
+		task := q.resumes.Remove(q.resumes.Front()).(*buildTask)
+		task.state = taskRunning
 		q.running++
 		close(task.resume)
 		task.resume = nil
@@ -191,7 +197,7 @@ func (q *BuildQueue) scheduleLocked() {
 	for q.running < q.concurrency && q.pending.Len() > 0 {
 		task := q.pending.Remove(q.pending.Front()).(*buildTask)
 		task.startedAt = time.Now()
-		task.slot = true
+		task.state = taskRunning
 		task.ctx.status.Store("build")
 		q.running++
 		go q.run(task)
@@ -204,22 +210,26 @@ func (q *BuildQueue) run(task *buildTask) {
 	timeoutErr := fmt.Errorf("build timeout after %d seconds", q.timeout/time.Second)
 	// a build may block in a call that ignores ctx, the timeout must not wait for it to exit
 	key := "404-path:" + task.ctx.esmPath.PackageId() + "/build:" + task.path
-	stop := context.AfterFunc(ctx, func() {
+	timeout := func() {
 		negativeCache.put(key, timeoutErr.Error(), buildTimeoutTTL)
 		q.finish(task, nil, timeoutErr)
-	})
+	}
+	stop := context.AfterFunc(ctx, timeout)
 	var meta *BuildMeta
 	var err error
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("build panic: %v", r)
 		}
-		if errors.Is(err, context.DeadlineExceeded) {
-			err = timeoutErr
+		if !stop() {
+			return
 		}
-		if stop() {
-			q.finish(task, meta, err)
+		// A shorter dependency deadline must not mark the whole build as timed out.
+		if ctx.Err() == context.DeadlineExceeded {
+			timeout()
+			return
 		}
+		q.finish(task, meta, err)
 	}()
 	meta, err = task.ctx.Build(ctx)
 }
@@ -235,11 +245,13 @@ func (q *BuildQueue) finish(task *buildTask, meta *BuildMeta, err error) {
 	}
 	q.lock.Lock()
 	delete(q.tasks, task.path)
-	if task.slot {
-		task.slot = false
+	switch task.state {
+	case taskRunning:
 		q.running--
+	case taskResuming:
+		q.resumes.Remove(task.elem)
 	}
-	q.resumes = slices.DeleteFunc(q.resumes, func(t *buildTask) bool { return t == task })
+	task.state = taskFinished
 	task.meta, task.err = meta, err
 	close(task.done)
 	q.scheduleLocked()

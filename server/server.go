@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -128,21 +129,8 @@ func Start() {
 	handler = corsMiddleware(config.CorsAllowOrigins, handler)
 	handler = withRecovery(logger, handler)
 
-	// start the http server
 	errCh := make(chan error, 2)
-	httpServer := &http.Server{
-		Addr:              fmt.Sprintf(":%d", config.Port),
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-	}
-	go func() {
-		errCh <- httpServer.ListenAndServe()
-	}()
-	logger.Infof("Server is ready on http://localhost:%d", config.Port)
-
-	// start the https server with autocert (Let's Encrypt) if the `tlsPort` is set
-	var httpsServer *http.Server
+	servers := []*http.Server{{Addr: fmt.Sprintf(":%d", config.Port)}}
 	if config.TlsPort > 0 && !DEBUG {
 		cdnURL, err := url.Parse(config.CdnOrigin)
 		if err != nil || cdnURL.Hostname() == "" {
@@ -153,33 +141,40 @@ func Start() {
 			Cache:      autocert.DirCache(path.Join(config.WorkDir, "autotls")),
 			HostPolicy: autocert.HostWhitelist(cdnURL.Hostname()),
 		}
-		httpsServer = &http.Server{
-			Addr:              fmt.Sprintf(":%d", config.TlsPort),
-			Handler:           handler,
-			TLSConfig:         certManager.TLSConfig(),
-			ReadHeaderTimeout: 10 * time.Second,
-			IdleTimeout:       2 * time.Minute,
+		servers = append(servers, &http.Server{Addr: fmt.Sprintf(":%d", config.TlsPort), TLSConfig: certManager.TLSConfig()})
+	}
+	for _, srv := range servers {
+		srv.Handler = handler
+		srv.ReadHeaderTimeout = 10 * time.Second
+		srv.IdleTimeout = 2 * time.Minute
+		listener, err := net.Listen("tcp", srv.Addr)
+		if err != nil {
+			errCh <- err
+			break
 		}
 		go func() {
-			errCh <- httpsServer.ListenAndServeTLS("", "")
+			if srv.TLSConfig != nil {
+				logger.Infof("Server is listening on https://localhost%s", srv.Addr)
+				errCh <- srv.ServeTLS(listener, "", "")
+			} else {
+				logger.Infof("Server is listening on http://localhost%s", srv.Addr)
+				errCh <- srv.Serve(listener)
+			}
 		}()
-		logger.Infof("Server is ready on https://localhost:%d", config.TlsPort)
 	}
 
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, syscall.SIGTERM, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGHUP, syscall.SIGABRT)
 	select {
 	case <-c:
-		// drop the in-flight requests and builds, waiting for them keeps the server down on every restart
-		httpServer.Close()
-		if httpsServer != nil {
-			httpsServer.Close()
-		}
 	case err = <-errCh:
 		logger.Error(err)
 	}
 
-	// release resources
+	// Close both listeners before their shared storage, even if only one failed.
+	for _, srv := range servers {
+		srv.Close()
+	}
 	if closeErr := websites.close(); closeErr != nil {
 		logger.Errorf("close websites.db: %v", closeErr)
 	}

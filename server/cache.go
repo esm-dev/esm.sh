@@ -120,43 +120,23 @@ func deleteCacheItemsWithPrefix(prefix string) (deletedKeys []string) {
 	return
 }
 
-func withCache[T any](key string, cacheTtl time.Duration, fetch func() (data T, aliasKey string, err error)) (data T, err error) {
-	if cacheTtl == 0 {
-		data, _, err = fetch()
-		return
+func withCache[T any](key string, ttl time.Duration, fetch func() (T, error)) (T, error) {
+	if ttl == 0 {
+		return fetch()
 	}
-
-	// check cache store first
-	if v, ok := cacheStore.Load(key); ok {
-		item := v.(*cacheItem)
-		if item.exp >= time.Now().UnixMilli() {
-			return item.data.(T), nil
-		}
+	if v, ok := getCacheItem(key); ok {
+		return v.(T), nil
 	}
-
 	unlock := cacheMutex.Lock(key)
 	defer unlock()
-
-	// check cache store again after get lock
-	if v, ok := cacheStore.Load(key); ok {
-		item := v.(*cacheItem)
-		if item.exp >= time.Now().UnixMilli() {
-			return item.data.(T), nil
-		}
+	if v, ok := getCacheItem(key); ok {
+		return v.(T), nil
 	}
-
-	var aliasKey string
-	data, aliasKey, err = fetch()
-	if err != nil {
-		return
+	data, err := fetch()
+	if err == nil {
+		setCacheItem(key, data, ttl)
 	}
-
-	exp := time.Now().Add(cacheTtl)
-	cacheStore.Store(key, &cacheItem{exp.UnixMilli(), data})
-	if aliasKey != "" && aliasKey != key {
-		cacheStore.Store(aliasKey, &cacheItem{exp.UnixMilli(), data})
-	}
-	return
+	return data, err
 }
 
 func withLRUCache[T any](key string, fetch func() (T, error)) (data T, err error) {

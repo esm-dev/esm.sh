@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -64,8 +65,9 @@ func TestEncodeBuildArgs(t *testing.T) {
 func TestResolveBuildArgsExternalWithoutWalkingDeps(t *testing.T) {
 	wd := t.TempDir()
 	for name, contents := range map[string]string{
-		"example": `{"name":"example","dependencies":{"broken":"1.0.0"}}`,
+		"example": `{"name":"example","dependencies":{"broken":"1.0.0"},"peerDependencies":{"peer":"1.0.0"}}`,
 		"broken":  `invalid package metadata`,
+		"peer":    `invalid package metadata`,
 	} {
 		pkgDir := filepath.Join(wd, "node_modules", name)
 		if err := os.MkdirAll(pkgDir, 0755); err != nil {
@@ -75,7 +77,7 @@ func TestResolveBuildArgsExternalWithoutWalkingDeps(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, external := range []string{"node:fs", "example", "example/*", "broken/*", "node:sqlite", "node:test/reporters"} {
+	for _, external := range []string{"node:fs", "example", "example/*", "broken/*", "peer", "node:sqlite", "node:test/reporters"} {
 		t.Run(external, func(t *testing.T) {
 			args := BuildArgs{External: *set.NewReadOnly(external)}
 			err := resolveBuildArgs(context.Background(), nil, wd, &args, EsmPath{PkgName: "example", PkgVersion: "1.0.0", SubPath: "sub"})
@@ -92,8 +94,8 @@ func TestResolveBuildArgsExternalWithoutWalkingDeps(t *testing.T) {
 func TestResolveBuildArgsExternalPatterns(t *testing.T) {
 	wd := t.TempDir()
 	for name, contents := range map[string]string{
-		"example":         `{"name":"example","dependencies":{"dep":"1.0.0"}}`,
-		"dep":             `{"name":"dep","dependencies":{"css-in-js-utils":"2.0.1","@scope/pkg":"1.0.0"}}`,
+		"example":         `{"name":"example","peerDependencies":{"dep":"1.0.0"}}`,
+		"dep":             `{"name":"dep","dependencies":{"css-in-js-utils":"2.0.1"},"peerDependencies":{"@scope/pkg":"1.0.0"}}`,
 		"css-in-js-utils": `{"name":"css-in-js-utils"}`,
 		"@scope/pkg":      `{"name":"@scope/pkg"}`,
 	} {
@@ -161,6 +163,25 @@ func TestResolveBuildArgsDependencyOverrides(t *testing.T) {
 		if !maps.Equal(args.Deps, want) {
 			t.Errorf("installed=%v: deps = %v, want %v", installed, args.Deps, want)
 		}
+	}
+}
+
+func TestResolveBuildArgsReadsRootOnce(t *testing.T) {
+	oldConfig, transport := config, http.DefaultTransport
+	config = &Config{WorkDir: t.TempDir()}
+	t.Cleanup(func() { config, http.DefaultTransport = oldConfig, transport })
+	rc := &NpmRC{globalRegistry: &NpmRegistry{NpmRegistryConfig: NpmRegistryConfig{Registry: npmRegistry}}}
+	var calls atomic.Int32
+	http.DefaultTransport = ghTestTransport(func(r *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"name":"walk-root","version":"1.0.0"}`))}, nil
+	})
+	args := BuildArgs{Deps: map[string]string{"unrelated": "1.0.0"}}
+	if err := resolveBuildArgs(context.Background(), rc, t.TempDir(), &args, EsmPath{PkgName: "walk-root", PkgVersion: "1.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 1 || len(args.Deps) != 0 {
+		t.Fatalf("registry calls = %d, deps = %v", calls.Load(), args.Deps)
 	}
 }
 

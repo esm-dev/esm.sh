@@ -1,82 +1,17 @@
-import { chmodSync, createWriteStream, existsSync, linkSync, readFileSync, statSync, unlinkSync } from "node:fs";
-import { createRequire } from "node:module";
-import { Writable } from "node:stream";
-import { fileURLToPath } from "node:url";
+import { chmodSync, linkSync, renameSync, rmSync } from "node:fs";
+import { cached, download, nativeBinary } from "./bin/binary.mjs";
 
-const binExtension = process.platform === "win32" ? ".exe" : "";
+const temp = cached + "." + process.pid + ".link";
 
-// 1. Attempt to resolve "@esm.sh/cli-{os}-{arch}", if not found, then try to download the binary from GitHub.
-// 2. On macOS/Linux, link "bin/esm.sh" to "@esm.sh/cli-{os}-{arch}/bin/esm.sh" if exists.
-install();
-
-async function install() {
-  const binPath = toPackagePath("bin/esm.sh" + binExtension);
-  try {
-    const nativeBinPath = resolveBinaryPath();
-    if (process.platform !== "win32") {
-      unlinkSync(binPath);
-      linkSync(nativeBinPath, binPath);
-      chmodAddX(binPath);
-    }
-  } catch {
-    try {
-      console.log("[esm.sh] Trying to download esm.sh binary from GitHub...");
-      const readable = await downloadBinaryFromGitHub();
-      await readable.pipeTo(Writable.toWeb(createWriteStream(binPath)));
-      chmodAddX(binPath);
-    } catch (err) {
-      console.error("[esm.sh] Failed to install esm.sh binary:", err);
-      throw err;
-    }
+try {
+  const native = nativeBinary();
+  if (process.platform !== "win32") {
+    linkSync(native, temp);
+    chmodSync(temp, 0o755);
+    renameSync(temp, cached);
   }
-}
-
-function resolveBinaryPath() {
-  const cliBinPackage = `@esm.sh/cli-${platform()}-${arch()}`;
-  const binPath = createRequire(import.meta.url).resolve(cliBinPackage + "/bin/esm.sh" + binExtension);
-  if (!existsSync(binPath)) {
-    throw new Error(`Could not find the binary of '${cliBinPackage}'`);
-  }
-  return binPath;
-}
-
-async function downloadBinaryFromGitHub() {
-  const pkgInfo = JSON.parse(readFileSync(toPackagePath("package.json"), "utf8"));
-  const tag = "v" + pkgInfo.version;
-  const url = `https://github.com/esm-dev/esm.sh/releases/download/${tag}/cli-${platform()}-${arch()}${binExtension}.gz`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    res.body?.cancel();
-    throw new Error(`Download ${url}: <${res.statusText}>`);
-  }
-  return res.body.pipeThrough(new DecompressionStream("gzip"));
-}
-
-function platform() {
-  switch (process.platform) {
-    case "darwin":
-    case "linux":
-    case "win32":
-      return process.platform;
-    default:
-      throw new Error(`Unsupported platform: ${process.platform}`);
-  }
-}
-
-function arch() {
-  switch (process.arch) {
-    case "arm64":
-    case "x64":
-      return process.arch;
-    default:
-      throw new Error(`Unsupported architecture: ${process.arch}`);
-  }
-}
-
-function toPackagePath(filename) {
-  return fileURLToPath(new URL(filename, import.meta.url));
-}
-
-function chmodAddX(path) {
-  chmodSync(path, statSync(path).mode | 0o111);
+} catch {
+  await download();
+} finally {
+  rmSync(temp, { force: true });
 }

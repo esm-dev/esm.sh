@@ -25,7 +25,7 @@ func WriteStatus(w http.ResponseWriter, code int, message string) {
 	if h.Get("Content-Type") == "" {
 		h.Set("Content-Type", "text/plain; charset=utf-8")
 	}
-	if code >= 500 {
+	if code >= 500 && h.Get("Cache-Control") != "no-store" {
 		// never cache server errors with the headers set before the failure
 		h.Del("Cache-Control")
 	}

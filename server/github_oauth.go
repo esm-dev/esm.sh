@@ -31,12 +31,21 @@ var (
 	cliLogins               = expirable.NewLRU[string, *cliLogin](4096, nil, 10*time.Minute)
 )
 
+type loginState uint8
+
+const (
+	loginPending loginState = iota
+	loginExchanging
+	loginApproved
+	loginDenied
+)
+
 type cliLogin struct {
 	secret  string
 	code    string
 	mu      sync.Mutex
 	fails   int
-	done    bool
+	state   loginState
 	session *githubSession
 }
 
@@ -132,8 +141,9 @@ func cliLoginToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	attempt.mu.Lock()
-	defer attempt.mu.Unlock()
-	if !attempt.done {
+	state, session := attempt.state, attempt.session
+	attempt.mu.Unlock()
+	if state == loginPending || state == loginExchanging {
 		writeJSON(w, http.StatusOK, map[string]bool{"pending": true})
 		return
 	}
@@ -141,11 +151,11 @@ func cliLoginToken(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusGone, "login already collected")
 		return
 	}
-	if attempt.session == nil {
+	if state == loginDenied {
 		writeJSONError(w, http.StatusForbidden, "GitHub sign-in was not completed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"login": attempt.session.Login, "token": signGitHubSession(attempt.session)})
+	writeJSON(w, http.StatusOK, map[string]string{"login": session.Login, "token": signGitHubSession(session)})
 }
 
 func githubOAuthLogin(w http.ResponseWriter, r *http.Request, sessionID string, logger *log.Logger) {
@@ -184,26 +194,33 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, sessionID string, 
 				writeStatus(w, http.StatusForbidden, "Open the login link from your terminal.")
 				return
 			}
-			// the code binds this browser to the terminal that ran `esm.sh login`, so a shared link cannot steal a token.
+			attempt.mu.Lock()
+			if attempt.state != loginPending {
+				attempt.mu.Unlock()
+				writeStatus(w, http.StatusConflict, "Login already submitted. Check your terminal.")
+				return
+			}
+			// The code binds this browser to the terminal that started the login.
 			if !query.Has("user_code") {
+				attempt.mu.Unlock()
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
-				io.WriteString(w, `<!DOCTYPE html><title>esm.sh login</title><form><p>Enter the code shown by <code>esm.sh login</code> in your terminal.</p><p><strong>Never enter a code that someone else sent you.</strong></p><input name="user_code" placeholder="XXXX-XXXX" autocomplete="off" autofocus required> <button>Continue</button></form>`)
+				io.WriteString(w, `<!DOCTYPE html><title>esm.sh login</title><form><p>Enter the code shown by <code>esm.sh login</code> in your terminal.</p><p><strong>Never enter a code that someone else sent you.</strong></p><input aria-label="Terminal code" name="user_code" placeholder="XXXX-XXXX" autocomplete="off" autofocus required> <button>Continue</button></form>`)
 				return
 			}
 			code := strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(query.Get("user_code")))
 			if !hmac.Equal([]byte(code), []byte(attempt.code)) {
-				attempt.mu.Lock()
 				attempt.fails++
-				fails := attempt.fails
-				attempt.mu.Unlock()
-				if fails >= 5 {
+				message := "Wrong code. Go back and try again."
+				if attempt.fails >= 5 {
+					attempt.state = loginDenied
 					cliLogins.Remove(sessionID)
-					writeStatus(w, http.StatusForbidden, "Too many wrong codes. Run esm.sh login again.")
-					return
+					message = "Too many wrong codes. Run esm.sh login again."
 				}
-				writeStatus(w, http.StatusForbidden, "Wrong code. Go back and try again.")
+				attempt.mu.Unlock()
+				writeStatus(w, http.StatusForbidden, message)
 				return
 			}
+			attempt.mu.Unlock()
 			params.Set("prompt", "select_account")
 			cookie.Value += "." + sessionID
 			cookie.Name += "_" + sessionID
@@ -225,6 +242,7 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, sessionID string, 
 	}
 	cookie.MaxAge = -1
 	http.SetCookie(w, cookie)
+	denied := query.Has("error") || query.Get("code") == ""
 	var attempt *cliLogin
 	if cli {
 		attempt, _ = cliLogins.Get(id)
@@ -232,32 +250,44 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, sessionID string, 
 			writeStatus(w, http.StatusGone, "Login expired. Run esm.sh login again.")
 			return
 		}
-	}
-	if query.Has("error") || query.Get("code") == "" {
-		if attempt != nil {
-			attempt.mu.Lock()
-			attempt.done = true
+		attempt.mu.Lock()
+		if attempt.state != loginPending {
 			attempt.mu.Unlock()
+			writeStatus(w, http.StatusConflict, "Login already submitted. Check your terminal.")
+			return
 		}
+		if denied {
+			attempt.state = loginDenied
+		} else {
+			attempt.state = loginExchanging
+		}
+		attempt.mu.Unlock()
+	}
+	if denied {
 		writeStatus(w, http.StatusBadRequest, "GitHub sign-in was not completed")
 		return
 	}
 	// do not hold attempt.mu here: the CLI polls with it, and a failed exchange must leave the login open for a retry.
 	session, err := githubUserSession(query.Get("code"), redirectURI)
 	if err != nil {
+		if attempt != nil {
+			attempt.mu.Lock()
+			attempt.state = loginPending
+			attempt.mu.Unlock()
+		}
 		logger.Errorf("GitHub login: %v", err)
 		writeStatus(w, http.StatusBadGateway, "Failed to sign in with GitHub. Open the login link from your terminal to try again.")
 		return
 	}
 	session.ExpiresAt = time.Now().Add(sessionTTL).Unix()
 	if attempt != nil {
-		attempt.mu.Lock()
-		defer attempt.mu.Unlock()
-		if attempt.done {
-			writeStatus(w, http.StatusConflict, "Login already completed.")
+		if current, _ := cliLogins.Peek(id); current != attempt {
+			writeStatus(w, http.StatusGone, "Login expired. Run esm.sh login again.")
 			return
 		}
-		attempt.session, attempt.done = session, true
+		attempt.mu.Lock()
+		attempt.session, attempt.state = session, loginApproved
+		attempt.mu.Unlock()
 		writeStatus(w, http.StatusOK, "Signed in as "+session.Login+". You can close this page and return to the CLI.")
 		return
 	}

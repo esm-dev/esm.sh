@@ -41,7 +41,7 @@ Deno.test(
   "json?module",
   async () => {
     const res = await fetch("http://localhost:8080/aleman@1.1.0/menu/importmap.json?module");
-    const text = await res.text();
+    await res.body?.cancel();
     assert(res.ok, "should be found");
     assertEquals(res.headers.get("content-type"), "application/javascript; charset=utf-8");
     assertEquals(res.headers.get("cache-control"), "public, max-age=31536000, immutable");

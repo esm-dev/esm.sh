@@ -224,6 +224,7 @@ func TestS3StorageGetClosesInvalidResponse(t *testing.T) {
 	for _, headers := range []http.Header{
 		{},
 		{"Content-Length": {"invalid"}},
+		{"Content-Length": {"-1"}, "Last-Modified": {time.Now().UTC().Format(http.TimeFormat)}},
 		{"Content-Length": {"4"}},
 		{"Content-Length": {"4"}, "Last-Modified": {"invalid"}},
 	} {
@@ -521,7 +522,7 @@ func TestS3Storage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = s3.Put(dirname+"/%23/hello+world!", TeeReader(bytes.NewReader([]byte("Hello, world!")), io.Discard))
+	err = s3.Put(dirname+"/%23/hello+world!", strings.NewReader("Hello, world!"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -617,6 +618,36 @@ func TestS3Storage(t *testing.T) {
 	}
 	if len(keys) != 0 {
 		t.Fatalf("invalid keys length(%d), expected 0", len(keys))
+	}
+}
+
+func TestS3PutRemainingBytes(t *testing.T) {
+	file, err := os.CreateTemp(t.TempDir(), "object")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if _, err := file.WriteString("skip-body"); err != nil {
+		t.Fatal(err)
+	}
+	client := http.DefaultClient
+	t.Cleanup(func() { http.DefaultClient = client })
+	http.DefaultClient = &http.Client{Transport: s3TestTransport(func(req *http.Request) (*http.Response, error) {
+		defer req.Body.Close()
+		data, err := io.ReadAll(req.Body)
+		if err != nil || string(data) != "body" || req.ContentLength != 4 {
+			t.Errorf("upload %q, length %d, error %v", data, req.ContentLength, err)
+		}
+		return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
+	})}
+	s3 := &s3Storage{apiEndpoint: "https://storage.test"}
+	for _, reader := range []io.ReadSeeker{strings.NewReader("skip-body"), bytes.NewReader([]byte("skip-body")), file} {
+		if _, err := reader.Seek(5, io.SeekStart); err != nil {
+			t.Fatal(err)
+		}
+		if err := s3.Put("file", reader); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
