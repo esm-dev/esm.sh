@@ -48,6 +48,7 @@ func TestResolveDependencyVersionRejectsEscapingName(t *testing.T) {
 		"npm:@scope/pkg@^1.0.0":                         {Name: "@scope/pkg", Version: "^1.0.0"},
 		"jsr:@luca/flag@0.0.1":                          {Name: "@jsr/luca__flag", Version: "0.0.1"},
 		"https://pkg.pr.new/owner/repo/@scope/pkg@abc1": {Name: "owner/repo/@scope/pkg", Version: "abc1", PkgPrNew: true},
+		"esm-dev/.github#main":                          {Name: "esm-dev/.github", Version: "main", Github: true},
 		"github:owner/repo#semver:^1.2.0":               {Name: "owner/repo", Version: "semver%3A%5E1.2.0", Github: true},
 	} {
 		if got, err := ResolveDependencyVersion(version); err != nil || got != want {
@@ -65,8 +66,16 @@ func TestResolveDependencyVersionRejectsEscapingName(t *testing.T) {
 }
 
 func TestResolveDependencyVersionGitPath(t *testing.T) {
+	for _, prefix := range []string{"", "github:"} {
+		for _, repo := range []string{"owner/repo/extra", "owner/../repo", "owner/.", "owner/repo?query", "owner/repo#fragment", "owner/repo%2Fextra", `owner/repo\extra`} {
+			version := prefix + repo + "#v1.0.0"
+			if _, err := ResolveDependencyVersion(version); err == nil {
+				t.Errorf("ResolveDependencyVersion(%q) returned no error", version)
+			}
+		}
+	}
 	for _, scheme := range []string{"git+https", "git+ssh", "git"} {
-		for _, path := range []string{"", "/", "/owner", "/owner/", "/owner/.git", "//repo", "/owner/repo/extra", "/owner/.."} {
+		for _, path := range []string{"", "/", "/owner", "/owner/", "/owner/.git", "//repo", "/owner/repo/extra", "/owner/..", "/owner/repo%3Fquery"} {
 			version := scheme + "://github.com" + path
 			t.Run(version, func(t *testing.T) {
 				if _, err := ResolveDependencyVersion(version); err == nil {
@@ -82,7 +91,7 @@ func TestResolveDependencyVersionGitPath(t *testing.T) {
 			}
 		}
 	}
-	for _, version := range []string{"https://pkg.pr.new", "https://pkg.pr.new/"} {
+	for _, version := range []string{"github:", "github:repo", "https://pkg.pr.new", "https://pkg.pr.new/"} {
 		if _, err := ResolveDependencyVersion(version); err == nil {
 			t.Fatalf("ResolveDependencyVersion(%q) returned no error", version)
 		}

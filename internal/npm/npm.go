@@ -58,6 +58,8 @@ func (p *Package) String() string {
 	return s
 }
 
+var githubRepoRegexp = regexp.MustCompile(`^[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+$`)
+
 // ResolveDependencyVersion resolves the version of a dependency
 // e.g. "react": "npm:react@19.0.0"
 // e.g. "react": "github:facebook/react#semver:19.0.0"
@@ -67,6 +69,10 @@ func ResolveDependencyVersion(v string) (Package, error) {
 	p, err := resolveDependencyVersion(v)
 	if err != nil {
 		return Package{}, err
+	}
+	// [warning] The download URL and the store path must identify the same repository.
+	if p.Github && (!githubRepoRegexp.MatchString(p.Name) || strings.HasSuffix(p.Name, "/.") || strings.HasSuffix(p.Name, "/..")) {
+		return Package{}, errors.New("invalid git repository path")
 	}
 	// Package.Name is joined into filesystem paths by the caller (the install
 	// directory, the node_modules symlink target, the tarball extraction root),
@@ -127,10 +133,6 @@ func resolveDependencyVersion(v string) (Package, error) {
 		repo = strings.TrimSuffix(repo, ".git")
 		if gitUrl.Scheme == "git+ssh" && gitUrl.Port() != "" {
 			repo = gitUrl.Port() + "/" + repo
-		}
-		owner, name, ok := strings.Cut(repo, "/")
-		if !ok || owner == "" || name == "" || owner == "." || owner == ".." || name == "." || name == ".." || strings.ContainsRune(name, '/') {
-			return Package{}, errors.New("invalid git repository path")
 		}
 		return Package{
 			Github:  true,
