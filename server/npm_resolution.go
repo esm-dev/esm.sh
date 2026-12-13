@@ -35,7 +35,7 @@ func npmResolutionEpoch(pkg string) *atomic.Uint64 {
 	return &npmResolutionEpochs[maphash.String(npmResolutionSeed, pkg)%uint64(len(npmResolutionEpochs))]
 }
 
-// [warning] hold it while checking the epoch and filling the caches, a purge must not interleave
+// hold it while checking the epoch and filling the caches, a purge must not interleave
 func lockNpmResolution(pkg string) func() {
 	return cacheMutex.Lock("npm-resolution:" + pkg)
 }

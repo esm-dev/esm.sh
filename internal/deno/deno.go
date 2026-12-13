@@ -22,7 +22,7 @@ import (
 
 const Version = "2.9.8"
 
-// [warning] update the checksums with the version, from the `.zip.sha256sum` files of the Deno release
+// update the checksums with the version, from the `.zip.sha256sum` files of the Deno release
 var checksums = map[string]string{
 	"aarch64-apple-darwin":      "9f0bf660393da2eaff044cdc7444cb08c73f235849b61d224d825a194ce7c98e",
 	"x86_64-apple-darwin":       "4b2f5edd2639b7470f034238b321d7002d8dfb4726d8558f52c17afac370eb2c",
@@ -110,7 +110,7 @@ func installDeno(installPath string, version string) (err error) {
 	if err != nil {
 		return
 	}
-	// [warning] the binary runs right after the install, never run an unverified download
+	// the binary runs right after the install, never run an unverified download
 	if hex.EncodeToString(hash.Sum(nil)) != checksums[target] {
 		return fmt.Errorf("checksum mismatch for %s", url)
 	}

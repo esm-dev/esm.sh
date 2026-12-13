@@ -257,7 +257,7 @@ func (im *ImportMap) resolveWith(specifier string, imports *Imports) (string, bo
 	if url, ok := imports.imports[specifier]; ok {
 		return normalizeUrl(im.baseUrl, url), true
 	}
-	// [warning] look up the trailing slash keys by the specifier prefixes (longest first),
+	// look up the trailing slash keys by the specifier prefixes (longest first),
 	// scanning all keys is quadratic with a user supplied import map
 	for i := strings.LastIndexByte(specifier, '/'); i >= 0; i = strings.LastIndexByte(specifier[:i], '/') {
 		if url, ok := imports.imports[specifier[:i+1]]; ok {
@@ -363,7 +363,7 @@ func (im *ImportMap) addImport(mark *sync.Map, imp ImportMeta, indirect bool, ta
 		}
 	}
 
-	// [warning] key by the target map and the exact version, a conflicting version must still be added to its own scope
+	// key by the target map and the exact version, a conflicting version must still be added to its own scope
 	if _, loaded := mark.LoadOrStore([2]any{imports, imp.Specifier(true)}, nil); loaded {
 		return
 	}
@@ -458,7 +458,7 @@ func (im *ImportMap) addImport(mark *sync.Map, imp ImportMeta, indirect bool, ta
 						}
 						if !npm.IsExactVersion(depImport.Version) {
 							c, err := semver.NewConstraint(depImport.Version)
-							// [warning] IsExactVersion accepts versions that semver rejects (e.g. "1.0.0-a_b"), never MustParse
+							// IsExactVersion accepts versions that semver rejects (e.g. "1.0.0-a_b"), never MustParse
 							if v, e := semver.NewVersion(addedImport.Version); err == nil && e == nil && c.Check(v) {
 								return
 							}
@@ -501,7 +501,7 @@ func (im *ImportMap) CDNOrigin() string {
 	return cmp.Or(im.config.CDNOrigin(), im.DefaultCDN, DefaultCDNOrigin)
 }
 
-// [warning] the meta and the module url must use the same target, or the integrity won't match the module
+// the meta and the module url must use the same target, or the integrity won't match the module
 func (im *ImportMap) target() string {
 	switch v := strings.ToLower(im.config.Target); v {
 	case "es2015", "es2016", "es2017", "es2018", "es2019", "es2020", "es2021", "es2022", "es2023", "es2024", "esnext":

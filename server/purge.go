@@ -114,7 +114,7 @@ func purgePackageCache(npmrc *NpmRC, metaDB *BuildMetaDB, esmStorage storage.Sto
 		}
 		return resp, nil
 	}
-	// [warning] wait for a running install before locking the metadata, a slow download would block every meta read
+	// wait for a running install before locking the metadata, a slow download would block every meta read
 	unlockInstall, _ := lockInstall(context.Background(), pkgId)
 	defer unlockInstall()
 	// Block legacy metadata before deleting the package's metadata namespace.
@@ -149,7 +149,7 @@ func purgePackageCache(npmrc *NpmRC, metaDB *BuildMetaDB, esmStorage storage.Sto
 	}
 
 	// 3. remove the local npm store copy so the tarball is re-fetched.
-	// [warning] move it away first, a concurrent build must never see a half-deleted package
+	// move it away first, a concurrent build must never see a half-deleted package
 	installDir := filepath.Join(npmrc.StoreDir(), pkgId)
 	trashDir := filepath.Join(npmrc.StoreDir(), ".purge-"+strconv.FormatUint(rand.Uint64(), 36))
 	if err := os.Rename(installDir, trashDir); err == nil {

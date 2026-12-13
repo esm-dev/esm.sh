@@ -87,7 +87,7 @@ func Start() {
 	npmStore = &npmPackageStore{dir: DefaultNpmRC().StoreDir(), logger: logger}
 	go func() {
 		// remove the dirs left behind by installs and purges interrupted by a crash or restart
-		// [warning] in the background, globbing a big npm store delays the start, so keep the installs started since
+		// in the background, globbing a big npm store delays the start, so keep the installs started since
 		for _, pattern := range []string{".install-*", ".purge-*"} {
 			if dirs, err := filepath.Glob(filepath.Join(DefaultNpmRC().StoreDir(), pattern)); err == nil {
 				for _, dir := range dirs {
@@ -170,7 +170,7 @@ func Start() {
 	signal.Notify(c, syscall.SIGTERM, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGHUP, syscall.SIGABRT)
 	select {
 	case <-c:
-		// [warning] drop the in-flight requests and builds, waiting for them keeps the server down on every restart
+		// drop the in-flight requests and builds, waiting for them keeps the server down on every restart
 		httpServer.Close()
 		if httpsServer != nil {
 			httpsServer.Close()

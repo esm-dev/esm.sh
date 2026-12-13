@@ -28,7 +28,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-// [warning] a source map that nobody reads within the TTL is removed, it is never uploaded
+// a source map that nobody reads within the TTL is removed, it is never uploaded
 const sourceMapTTL = 7 * 24 * time.Hour
 
 var (
@@ -37,7 +37,7 @@ var (
 	missSeed         = maphash.MakeSeed()
 )
 
-// [warning] only the wait for response headers is bounded, a body stream may take longer than any fixed timeout.
+// only the wait for response headers is bounded, a body stream may take longer than any fixed timeout.
 var s3Transport = func() *http.Transport {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConnsPerHost = 64
@@ -53,11 +53,11 @@ type s3Storage struct {
 	secretAccessKey string
 	fsCache         *fsStorage
 	metaCache       *bolt.DB
-	// [warning] bumped after every S3 delete, a cache write that started before it must be dropped
+	// bumped after every S3 delete, a cache write that started before it must be dropped
 	cacheEpoch atomic.Uint64
 	// keys that S3 does not have, by hash
 	misses *lru.Cache[uint64, struct{}]
-	// [warning] a put bumps the slot of its key, a miss recorded across the bump must be dropped
+	// a put bumps the slot of its key, a miss recorded across the bump must be dropped
 	puts      [1024]atomic.Uint32
 	uploads   sync.Map
 	lastSweep atomic.Int64
@@ -324,7 +324,7 @@ func (s3 *s3Storage) GetContext(ctx context.Context, name string) (content io.Re
 			defer resp.Body.Close()
 			err := s3.fsCache.Put(name, io.TeeReader(resp.Body, pw))
 			if err != nil {
-				// [warning] the tee already passed every byte it read, so stream the rest when the cache write fails.
+				// the tee already passed every byte it read, so stream the rest when the cache write fails.
 				// A read error of the response body is sticky, so the copy ends with it too.
 				_, err = io.Copy(pw, resp.Body)
 			} else if s3.cacheEpoch.Load() != epoch {
@@ -340,7 +340,7 @@ func (s3 *s3Storage) GetContext(ctx context.Context, name string) (content io.Re
 }
 
 func (s3 *s3Storage) Create(ctx context.Context, name string, data []byte) (bool, error) {
-	// [warning] some S3-compatible stores ignore `If-None-Match`; check first so they never overwrite a key.
+	// some S3-compatible stores ignore `If-None-Match`; check first so they never overwrite a key.
 	// The check is not atomic, so callers must serialize writers of the same key.
 	if _, err := s3.StatContext(ctx, name); err == nil {
 		return false, nil
@@ -445,7 +445,7 @@ func (s3 *s3Storage) PutContext(ctx context.Context, name string, content io.Rea
 		go func() {
 			defer close(done)
 			if err := s3.fsCache.Put(name, pr); err != nil {
-				// [warning] drain the pipe, a failed cache write must not abort the upload
+				// drain the pipe, a failed cache write must not abort the upload
 				io.Copy(io.Discard, pr)
 			} else if s3.cacheEpoch.Load() != epoch {
 				s3.fsCache.Delete(name)
@@ -459,7 +459,7 @@ func (s3 *s3Storage) PutContext(ctx context.Context, name string, content io.Rea
 	}
 	req.ContentLength = contentLength
 	if contentLength == 0 {
-		// [warning] a body of unknown length is sent chunked, which S3 rejects
+		// a body of unknown length is sent chunked, which S3 rejects
 		req.Body = http.NoBody
 	}
 	resp, err := s3.do(req)
@@ -495,7 +495,7 @@ func (s3 *s3Storage) Delete(name string) (err error) {
 	}
 	if s3.shouldUseMetaCache(name) {
 		s3.cacheEpoch.Add(1)
-		// [warning] report a failed cache delete, the deleted metadata would be served again
+		// report a failed cache delete, the deleted metadata would be served again
 		return s3.metaCache.Update(func(tx *bolt.Tx) error {
 			return tx.Bucket(metaCacheBucket).Delete([]byte(name))
 		})
@@ -619,7 +619,7 @@ func (s3 *s3Storage) DeleteAll(prefix string) (deletedKeys []string, err error) 
 func (s3 *s3Storage) do(req *http.Request) (*http.Response, error) {
 	s3.sign(req)
 	client := *http.DefaultClient
-	// [warning] keep a custom transport of the default client (tests, proxies)
+	// keep a custom transport of the default client (tests, proxies)
 	if client.Transport == nil || client.Transport == http.DefaultTransport {
 		client.Transport = s3Transport
 	}
@@ -669,7 +669,7 @@ func (s3 *s3Storage) shouldUseFSCache(name string) bool {
 }
 
 // isLocalKey reports whether the key is saved in the local cache only.
-// [warning] the objects are rebuilt when the cache is lost, use it for cheap builds only
+// the objects are rebuilt when the cache is lost, use it for cheap builds only
 func (s3 *s3Storage) isLocalKey(name string) bool {
 	return s3.fsCache != nil && (strings.HasPrefix(name, "types/") || strings.HasPrefix(name, "exports/"))
 }
@@ -703,7 +703,7 @@ func (s3 *s3Storage) uploadSourceMap(name string) {
 		return
 	}
 	resp.Body.Close()
-	// [warning] keep a file that was written again during the upload, it is not uploaded yet
+	// keep a file that was written again during the upload, it is not uploaded yet
 	if cur, err := s3.fsCache.Stat(name); resp.StatusCode < 400 && err == nil && cur.ModTime().Equal(stat.ModTime()) {
 		s3.fsCache.Delete(name)
 	}
@@ -720,7 +720,7 @@ func (s3 *s3Storage) sweepSourceMaps(cutoff time.Time) {
 			}
 			return nil
 		})
-		// [warning] remove the files outside of the write transaction, it blocks the metadata cache
+		// remove the files outside of the write transaction, it blocks the metadata cache
 		for _, k := range keys {
 			// a rebuild writes the file again, keep it for its own record
 			if stat, err := s3.fsCache.Stat(string(k[8:])); err == nil && stat.ModTime().Before(cutoff) {
@@ -758,7 +758,7 @@ func (s3 *s3Storage) isMissing(name string) bool {
 func (s3 *s3Storage) addMiss(name string, seq uint32) {
 	if s3.misses != nil && !strings.HasPrefix(name, "websites/") {
 		s3.misses.Add(maphash.String(missSeed, name), struct{}{})
-		// [warning] check after the add, a put that ended in between has already removed its miss
+		// check after the add, a put that ended in between has already removed its miss
 		if s3.putSeq(name).Load() != seq {
 			s3.misses.Remove(maphash.String(missSeed, name))
 		}
@@ -792,7 +792,7 @@ func (s3 *s3Storage) putMetaCache(name string, content []byte, modTime time.Time
 	value := binary.BigEndian.AppendUint64(make([]byte, 0, 8+len(content)), uint64(modTime.UnixMilli()))
 	value = append(value, content...)
 	s3.metaCache.Batch(func(tx *bolt.Tx) error {
-		// [warning] check the epoch in the transaction, a delete commits its cache delete after the bump
+		// check the epoch in the transaction, a delete commits its cache delete after the bump
 		if s3.cacheEpoch.Load() != epoch {
 			return nil
 		}

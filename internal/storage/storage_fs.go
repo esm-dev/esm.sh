@@ -37,7 +37,7 @@ func NewFSStorage(root string) (storage Storage, err error) {
 	return &fsStorage{root: fsRoot}, nil
 }
 
-// [warning] lexical checks alone do not prevent symlinks from escaping storage, always access the file via `fs.root`.
+// lexical checks alone do not prevent symlinks from escaping storage, always access the file via `fs.root`.
 func cleanKey(key string) (filename string, err error) {
 	if key == "" {
 		return "", errors.New("key is required")
@@ -132,7 +132,7 @@ func (fs *fsStorage) write(key string, content io.Reader, exclusive bool) (err e
 	}
 	defer fs.root.Remove(tmpfile)
 
-	// [warning] sync before the rename, a crash must not leave an empty file under an immutable key
+	// sync before the rename, a crash must not leave an empty file under an immutable key
 	if _, err = io.Copy(file, content); err == nil {
 		err = file.Sync()
 	}
@@ -146,7 +146,7 @@ func (fs *fsStorage) write(key string, content io.Reader, exclusive bool) (err e
 		if err = fs.root.Link(tmpfile, filename); err == nil || os.IsExist(err) {
 			return err
 		}
-		// [warning] fallback for mounts without hard links: a crash here can leave a partial file.
+		// fallback for mounts without hard links: a crash here can leave a partial file.
 		src, err := fs.root.Open(tmpfile)
 		if err != nil {
 			return err

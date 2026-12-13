@@ -35,7 +35,7 @@ type npmPackageUse struct {
 }
 
 func (s *npmPackageStore) use(key string, ttl time.Duration) func() {
-	// [warning] an expired key is removed as a whole, so accept package roots only, as `restore` finds them
+	// an expired key is removed as a whole, so accept package roots only, as `restore` finds them
 	for rest := key; ; {
 		seg, next, more := strings.Cut(rest, "/")
 		if seg == "" || seg[0] == '.' || (strings.LastIndexByte(seg, '@') > 0) == more {
@@ -84,7 +84,7 @@ func (s *npmPackageStore) use(key string, ttl time.Duration) func() {
 
 func (s *npmPackageStore) expire(item *npmPackageUse, now bool) {
 	s.mu.Lock()
-	// [warning] Stop and Reset cannot cancel a callback that has already started.
+	// Stop and Reset cannot cancel a callback that has already started.
 	if s.items[item.key] != item || item.refs > 0 || item.purging != nil || (!now && time.Now().Before(item.expires)) {
 		s.mu.Unlock()
 		return
@@ -95,7 +95,7 @@ func (s *npmPackageStore) expire(item *npmPackageUse, now bool) {
 	tmp := ".purge-" + strconv.FormatUint(rand.Uint64(), 36)
 	if err == nil {
 		defer root.Close()
-		// [warning] `use` waits for the rename only, so move the package away before deleting it
+		// `use` waits for the rename only, so move the package away before deleting it
 		err = root.Rename(item.key, tmp)
 	}
 	s.mu.Lock()
@@ -135,7 +135,7 @@ func (s *npmPackageStore) restore() (errs error) {
 	ttl := time.Duration(config.NpmStoreTTL) * time.Second
 	filepath.WalkDir(s.dir, func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
-			// [warning] skip an unreadable directory, the walk must still reach the other packages
+			// skip an unreadable directory, the walk must still reach the other packages
 			if !os.IsNotExist(err) {
 				errs = errors.Join(errs, err)
 			}
@@ -149,7 +149,7 @@ func (s *npmPackageStore) restore() (errs error) {
 		}
 		if strings.LastIndexByte(d.Name(), '@') > 0 {
 			key, _ := filepath.Rel(s.dir, name)
-			// [warning] spread the expiry, the restored packages must not all expire at once
+			// spread the expiry, the restored packages must not all expire at once
 			s.use(filepath.ToSlash(key), ttl+rand.N(ttl))()
 			return fs.SkipDir
 		}
@@ -196,7 +196,7 @@ func useNpmPackage(ctx context.Context, key string) func() {
 }
 
 func useNpmPackageDir(ctx context.Context, dir string) func() {
-	// [warning] only a link names another store package, a plain dir belongs to the package of the work dir
+	// only a link names another store package, a plain dir belongs to the package of the work dir
 	if npmStore != nil {
 		if target, err := os.Readlink(dir); err == nil {
 			if rel, ok := strings.CutPrefix(target, npmStore.dir+string(filepath.Separator)); ok {

@@ -51,7 +51,7 @@ func websiteRouter(store storage.Storage, db *websiteDB, logger *log.Logger, nex
 				}
 			}
 			record, err := db.get(id, version)
-			// [warning] old-style website hosts must still return 404. Other unregistered hosts may serve the CDN.
+			// old-style website hosts must still return 404. Other unregistered hosts may serve the CDN.
 			missing := errors.Is(err, storage.ErrNotFound)
 			if !missing || legacyWebsiteID.MatchString(id) {
 				w.Header().Set("Cache-Control", ccWebsite)
@@ -118,9 +118,9 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 		return
 	}
 	defer unlockUpload()
-	// [warning] a slow client must not hold its upload forever.
+	// a slow client must not hold its upload forever.
 	http.NewResponseController(w).SetReadDeadline(time.Now().Add(5 * time.Minute))
-	// [warning] spool the body to disk: only `s.uploads` archives may sit in memory at once.
+	// spool the body to disk: only `s.uploads` archives may sit in memory at once.
 	tmp, err := os.CreateTemp("", "esm-deploy-*.tgz")
 	if err != nil {
 		writeJSONError(w, 500, "could not read website archive")
@@ -188,7 +188,7 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 	prefix := fmt.Sprintf("websites/%d/%s/", record.owner, id)
 	var archiveKey string
 	var created bool
-	// [warning] a restored backup may predate an archive. Never overwrite an immutable release.
+	// a restored backup may predate an archive. Never overwrite an immutable release.
 	for {
 		record.version++
 		archiveKey = fmt.Sprintf("%s%d.tgz", prefix, record.version)

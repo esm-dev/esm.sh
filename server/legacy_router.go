@@ -148,7 +148,7 @@ func legacyESM(w http.ResponseWriter, r *http.Request, fs storage.Storage, build
 	if (strings.HasPrefix(pathname, "/node_") && strings.HasSuffix(pathname, ".js")) || pathname == "/node.ns.d.ts" {
 		isStatic = true
 	} else {
-		// [warning] keep `pathname` as is, `/gh/owner/repo` must not be redirected to the npm package `@owner/repo`
+		// keep `pathname` as is, `/gh/owner/repo` must not be redirected to the npm package `@owner/repo`
 		specifier := pathname
 		isGh := strings.HasPrefix(pathname, "/gh/")
 		if isGh {

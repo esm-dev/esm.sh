@@ -407,7 +407,7 @@ func (ui *subModuleSelectUI) show() {
 		ui.mu.Unlock()
 	}()
 
-	// [warning] the add goroutines and the spinner timer share the state and the terminal with the key loop
+	// the add goroutines and the spinner timer share the state and the terminal with the key loop
 	add := func(i int) {
 		specifier := ui.toSpecifier(i, true)
 		ui.state[i] = subModuleLoading

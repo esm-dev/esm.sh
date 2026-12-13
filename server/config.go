@@ -321,7 +321,7 @@ func normalizeConfig(config *Config) {
 		}
 	}
 	config.WebsiteHost = strings.ToLower(strings.TrimSuffix(cmp.Or(config.WebsiteHost, os.Getenv("WEBSITE_HOST"), "localhost"), "."))
-	// [warning] `purgeAPI.*` and `PURGE_*` are deprecated but still read, so older configs keep working.
+	// `purgeAPI.*` and `PURGE_*` are deprecated but still read, so older configs keep working.
 	legacy := &config.PurgeAPI
 	config.GitHubClientID = cmp.Or(config.GitHubClientID, legacy.GitHubClientID, os.Getenv("GITHUB_CLIENT_ID"), os.Getenv("PURGE_GITHUB_CLIENT_ID"))
 	config.GitHubClientSecret = cmp.Or(config.GitHubClientSecret, legacy.GitHubClientSecret, os.Getenv("GITHUB_CLIENT_SECRET"), os.Getenv("PURGE_GITHUB_CLIENT_SECRET"))
@@ -342,7 +342,7 @@ func normalizeConfig(config *Config) {
 // name              e.g. faker
 // version           e.g. [@1.0.0]
 func extractPackageName(moduleName string) (packageId string, scope string, name string, version string) {
-	// [warning] a pkg.pr.new build follows the rules of its npm package, a github repo is matched in lowercase as
+	// a pkg.pr.new build follows the rules of its npm package, a github repo is matched in lowercase as
 	// `gh/owner/repo` with the `gh/owner` scope
 	moduleName = strings.TrimPrefix(moduleName, "pr/")
 	rest, gh := strings.CutPrefix(moduleName, "gh/")

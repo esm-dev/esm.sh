@@ -16,7 +16,7 @@ import (
 	"github.com/hashicorp/golang-lru/v2/expirable"
 )
 
-// [warning] releases are immutable, so a source error would fail again; do not rerun it on every request.
+// releases are immutable, so a source error would fail again; do not rerun it on every request.
 var websiteBuildErrors = expirable.NewLRU[string, error](4096, nil, 10*time.Minute)
 
 func (s *websiteServer) builtFile(ctx context.Context, release, name string, files map[string][]byte, version int) ([]byte, error) {
@@ -49,7 +49,7 @@ func (s *websiteServer) builtFile(ctx context.Context, release, name string, fil
 	}
 	data, err := website.Build(ctx, name, files, version, website.TransformOptions{Minify: config.Minify}, loadWebsiteCompiler)
 	if err != nil {
-		// [warning] compiler setup and loader failures may be transient, cache only source errors.
+		// compiler setup and loader failures may be transient, cache only source errors.
 		if errors.As(err, new(website.CompileError)) {
 			websiteBuildErrors.Add(key, err)
 		}

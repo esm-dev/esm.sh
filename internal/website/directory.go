@@ -27,7 +27,7 @@ func (dir *Directory) Read(root *os.Root) (map[string][]byte, int64, error) {
 	var size int64
 	maxFiles, maxSize := MaxFiles, int64(MaxSize)
 	if dir.NoLimits {
-		// [warning] the deploy limits must not break the local dev server.
+		// the deploy limits must not break the local dev server.
 		maxFiles, maxSize = math.MaxInt, math.MaxInt64>>1
 	}
 	err := fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {

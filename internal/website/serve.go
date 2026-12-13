@@ -42,7 +42,7 @@ func VersionURL(raw string, version int) string {
 	if err != nil || u.IsAbs() || u.Host != "" {
 		return raw
 	}
-	// [warning] pin files only: a query breaks import-map prefixes like `./lib/`, and pages are navigation targets.
+	// pin files only: a query breaks import-map prefixes like `./lib/`, and pages are navigation targets.
 	if path.Ext(u.Path) == "" {
 		return raw
 	}
@@ -104,7 +104,7 @@ func websiteHTML(source []byte, page string, version int, fallback bool) []byte 
 						}
 					}
 				}
-				// [warning] a pinned release may rebuild local modules, so their source hashes no longer match.
+				// a pinned release may rebuild local modules, so their source hashes no longer match.
 				for key := range im.Integrity {
 					if VersionURL(key, version) != key {
 						delete(im.Integrity, key)
@@ -208,7 +208,7 @@ func ServeFiles(w http.ResponseWriter, r *http.Request, files map[string][]byte,
 			name += ".html"
 		} else if data, ok = files[name+"/index.html"]; ok {
 			if !strings.HasSuffix(r.URL.Path, "/") {
-				// [warning] build the location from the cleaned name, `//docs/` would redirect to another host.
+				// build the location from the cleaned name, `//docs/` would redirect to another host.
 				u := url.URL{Path: "/" + name + "/", RawQuery: r.URL.RawQuery}
 				http.Redirect(w, r, u.String(), http.StatusFound)
 				return

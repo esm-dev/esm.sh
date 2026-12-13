@@ -125,7 +125,7 @@ func openWebsiteDB(dir string, store storage.Storage, logger *log.Logger) (*webs
 				return errors.New("invalid website database")
 			}
 			if upgrade {
-				// [warning] older registries only recorded the latest publish. Archives above it may be uncommitted.
+				// older registries only recorded the latest publish. Archives above it may be uncommitted.
 				err := records.ForEach(func(key, data []byte) error {
 					record, err := decodeWebsiteRecord(data)
 					if err != nil || record.version == 0 {
@@ -152,7 +152,7 @@ func openWebsiteDB(dir string, store storage.Storage, logger *log.Logger) (*webs
 		if _, err := tx.CreateBucket(websiteMeta); err != nil {
 			return err
 		}
-		// [warning] import earlier deployments once, before the local registry becomes authoritative.
+		// import earlier deployments once, before the local registry becomes authoritative.
 		keys, err := store.List("websites/apps/")
 		if err != nil {
 			return err
@@ -196,7 +196,7 @@ func openWebsiteDB(dir string, store storage.Storage, logger *log.Logger) (*webs
 		return nil, err
 	}
 	registry := &websiteDB{db: db, storage: store, changed: make(chan time.Time, 1), done: make(chan struct{})}
-	// [warning] replacing a live bbolt file breaks its file lock when storage is the work directory.
+	// replacing a live bbolt file breaks its file lock when storage is the work directory.
 	if config.Storage.Type == "fs" {
 		local, e1 := os.Stat(filename)
 		backup, e2 := os.Stat(filepath.Join(config.Storage.Endpoint, websiteDBName))
@@ -272,7 +272,7 @@ func (db *websiteDB) backup(flush bool) error {
 	}
 	return db.db.Update(func(tx *bolt.Tx) error {
 		meta := tx.Bucket(websiteMeta)
-		// [warning] a deployment can commit while the previous snapshot is uploading.
+		// a deployment can commit while the previous snapshot is uploading.
 		if bytes.Equal(meta.Get(pendingBackup), revision) {
 			return meta.Delete(pendingBackup)
 		}
@@ -382,7 +382,7 @@ func (record websiteRecord) save(tx *bolt.Tx, id string, quota bool) error {
 	return sites.Put(key, binary.BigEndian.AppendUint64(value, uint64(record.version)))
 }
 
-// [warning] usage only grows: archives are immutable releases and are never deleted.
+// usage only grows: archives are immutable releases and are never deleted.
 func addWebsiteUsage(tx *bolt.Tx, uid int64, size int64) error {
 	meta := tx.Bucket(websiteMeta)
 	key := []byte("usage:" + strconv.FormatInt(uid, 10))

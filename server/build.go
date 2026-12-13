@@ -145,7 +145,7 @@ func (ctx *BuildContext) checkCanceled() error {
 
 // waitLock waits until no other build holds the install lock of key, and frees the build slot meanwhile.
 func (ctx *BuildContext) waitLock(key string) {
-	// [warning] a build waiting for the install or analysis of another build is idle,
+	// a build waiting for the install or analysis of another build is idle,
 	// holding its slot would let the waiters of a slow one fill the build queue
 	task, _ := ctx.Context().Value(buildTaskKey{}).(*buildTask)
 	active, ok := installLocks.Load(key)
@@ -279,7 +279,7 @@ func (ctx *BuildContext) buildPath() {
 		if esm.PkgName == "es5-ext" {
 			name = strings.ReplaceAll(name, "/#/", "/%23/")
 		}
-		// [warning] a name ending with a build flag suffix would be parsed as the flag, the router strips the ".js" mark
+		// a name ending with a build flag suffix would be parsed as the flag, the router strips the ".js" mark
 		if hasBuildFlagSuffix(name) {
 			name += ".js"
 		}
@@ -995,7 +995,7 @@ func (ctx *BuildContext) buildModule(analyzeMode bool) (meta *BuildMeta, include
 								if strings.HasSuffix(resolvedFilename, ".css") {
 									return esbuild.OnResolveResult{Path: resolvedFilename}, nil
 								}
-								// [warning] a GitHub package may import itself by its package.json name, the files are under the repo name
+								// a GitHub package may import itself by its package.json name, the files are under the repo name
 								pkgDir := ctx.getPkgFullPath("")
 								short := strings.TrimPrefix(resolvedFilename, pkgDir)[1:]
 								probe := args.PluginData == probeResolve
@@ -1140,7 +1140,7 @@ func (ctx *BuildContext) buildModule(analyzeMode bool) (meta *BuildMeta, include
 				},
 			)
 
-			// [warning] esbuild can remap a path after OnResolve. Check it before any file loader runs.
+			// esbuild can remap a path after OnResolve. Check it before any file loader runs.
 			build.OnLoad(esbuild.OnLoadOptions{Filter: ".*", Namespace: "file"}, func(args esbuild.OnLoadArgs) (esbuild.OnLoadResult, error) {
 				if !strings.HasPrefix(args.Path, wdPrefix) && !strings.HasPrefix(args.Path, realWDPrefix) {
 					return esbuild.OnLoadResult{}, errors.New("cannot load a file outside the build directory")
@@ -1632,7 +1632,7 @@ REBUILD:
 					}
 				}
 				isEsModule := make([]bool, len(requires))
-				// [warning] specifiers and import urls may come from user input (e.g. `?alias`), always quote them
+				// specifiers and import urls may come from user input (e.g. `?alias`), always quote them
 				specifierLits := make([][]byte, len(requires))
 				for i, r := range requires {
 					specifier := r[0]

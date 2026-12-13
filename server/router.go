@@ -199,7 +199,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 					writeJSONError(w, 403, "cache purge is disabled")
 					return
 				}
-				// [warning] without GitHub OAuth, purge is open to everyone and limited per IP, so it must be enabled explicitly.
+				// without GitHub OAuth, purge is open to everyone and limited per IP, so it must be enabled explicitly.
 				rateKey := "purge-ip:" + rateClient(r)
 				if !githubOAuthEnabled() && !config.PurgeAnonymous {
 					writeJSONError(w, 403, "cache purge requires GitHub OAuth")
@@ -768,7 +768,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 					writeStatus(w, 500, "Storage error, please try again")
 					return
 				}
-				// [warning] a CJS build has no named exports to shake, serve the full module
+				// a CJS build has no named exports to shake, serve the full module
 				if !isCJS() {
 					code, err := io.ReadAll(f)
 					f.Close()
@@ -1039,7 +1039,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			return
 		}
 
-		// [warning] keep this after the redirects and GitHub assets, they would add a TTL for a package never installed
+		// keep this after the redirects and GitHub assets, they would add a TTL for a package never installed
 		if pathKind == RawFile {
 			defer useNpmPackage(r.Context(), esmPath.PackageId())()
 		}
@@ -1391,7 +1391,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			return
 		}
 
-		// [warning] build args are joined by "\n" into the build path, a control char in a value would collide with other args;
+		// build args are joined by "\n" into the build path, a control char in a value would collide with other args;
 		// each `deps` entry may fetch the registry, so cap the list size
 		for _, key := range []string{"alias", "deps", "conditions", "external"} {
 			if v := query.Get(key); strings.ContainsFunc(v, unicode.IsControl) || strings.Count(v, ",") >= 64 {
@@ -1458,7 +1458,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 					conditions = append(conditions, p)
 				}
 			}
-			// [warning] the build path sorts the conditions, keep the same order for the resolver
+			// the build path sorts the conditions, keep the same order for the resolver
 			slices.Sort(conditions)
 		}
 
@@ -1491,7 +1491,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 		if xArgs != nil {
 			buildArgs = *xArgs
 		} else if pathKind == EsmBuild {
-			// [warning] a build path has its options in the path, a query must not change an immutable response
+			// a build path has its options in the path, a query must not change an immutable response
 			buildArgs = BuildArgs{}
 			externalAll = asteriskPrefix
 		}
@@ -1642,7 +1642,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			target:      target,
 			dev:         dev,
 		}
-		// [warning] join a running build without a metadata lookup, every lookup of an unbuilt module is a storage round trip
+		// join a running build without a metadata lookup, every lookup of an unbuilt module is a storage round trip
 		var buildMeta *BuildMeta
 		ok := false
 		if !buildQueue.Has(build.Path()) {
@@ -1695,7 +1695,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 						}
 					}
 				}
-				// [warning] a purge moves the install away during a build, that missing file is not a cacheable 404
+				// a purge moves the install away during a build, that missing file is not a cacheable 404
 				if strings.Contains(msg, "no such file or directory") && !existsDir(path.Join(npmrc.StoreDir(), esmPath.PackageId())) {
 					header.Set("Cache-Control", "no-store")
 					writeStatus(w, 500, "the package was purged during the build, please try again")

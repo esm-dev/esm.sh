@@ -540,7 +540,7 @@ func candidate(c *cursor) (start, end int, ok bool) {
 
 type span struct{ start, end int }
 
-// [warning] a failed candidate may scan to the end of the line, and the scan restarts at the next byte,
+// a failed candidate may scan to the end of the line, and the scan restarts at the next byte,
 // so a scan window is required to keep crafted (or minified) long lines from taking quadratic time.
 const maxCandidate = 1024
 

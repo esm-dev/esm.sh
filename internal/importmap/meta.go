@@ -103,7 +103,7 @@ func (imp *ImportMeta) EsmSpecifier() string {
 	if imp.HasExternalImports() {
 		b.WriteString("*") // add "external all" modifier of esm.sh
 	}
-	// [warning] the server doesn't support the "jsr/*" form, the "*" must come before the registry prefix
+	// the server doesn't support the "jsr/*" form, the "*" must come before the registry prefix
 	b.WriteString(imp.RegistryPrefix())
 	b.WriteString(imp.Name)
 	b.WriteByte('@')
@@ -217,7 +217,7 @@ func fetchImportMeta(cdnOrigin string, imp Import, target string) (meta ImportMe
 		os.WriteFile(cachePath, jsonData, 0644)
 	}
 
-	// [warning] keep the requested name, the CDN returns a jsr package as "@jsr/scope__name"
+	// keep the requested name, the CDN returns a jsr package as "@jsr/scope__name"
 	meta.Name = imp.Name
 	meta.SubPath = imp.SubPath
 	meta.Github = imp.Github

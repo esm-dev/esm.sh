@@ -25,7 +25,7 @@ func writeStatus(w http.ResponseWriter, code int, message string) {
 }
 
 // setRawFileContentType sets the content type of an untrusted package file.
-// [warning] package files are served on the CDN origin, never let them be sniffed or run as documents
+// package files are served on the CDN origin, never let them be sniffed or run as documents
 func setRawFileContentType(h http.Header, contentType string) {
 	if contentType == "" {
 		contentType = "application/octet-stream"

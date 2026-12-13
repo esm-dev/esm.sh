@@ -40,7 +40,7 @@ func purgeCommand() error {
 		return err
 	}
 	api, err := authenticatedAPI()
-	// [warning] servers without GitHub OAuth accept purges without a token.
+	// servers without GitHub OAuth accept purges without a token.
 	if err != nil && !errors.Is(err, errNotLoggedIn) {
 		return err
 	}

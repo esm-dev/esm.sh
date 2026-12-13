@@ -53,13 +53,13 @@ func (t *dtsTransform) stat(savePath string) *dtsFile {
 	}
 	file := &dtsFile{ready: make(chan struct{})}
 	t.files[savePath] = file
-	// [warning] the cap also bounds the recursion depth of `transformDTS`
+	// the cap also bounds the recursion depth of `transformDTS`
 	if len(t.files) > maxDtsFiles {
 		file.statErr = errors.New("too many declaration files")
 		close(file.ready)
 		return file
 	}
-	// [warning] take the slot before spawning, a goroutine per pending file exhausts memory on large graphs
+	// take the slot before spawning, a goroutine per pending file exhausts memory on large graphs
 	select {
 	case t.slots <- struct{}{}:
 	case <-t.ctx.Done():
@@ -224,7 +224,7 @@ func transformDTS(ctx *BuildContext, dts string, buildArgsPrefix string, transfo
 			if !isRelPathSpecifier(specifier) {
 				specifier = "./" + specifier
 			}
-			// [warning] the specifier names both the file to read and the storage key to write, keep it inside the package
+			// the specifier names both the file to read and the storage key to write, keep it inside the package
 			if p := path.Join(path.Dir(dts), specifier); p == ".." || strings.HasPrefix(p, "../") {
 				return specifier, nil
 			}
@@ -287,7 +287,7 @@ func transformDTS(ctx *BuildContext, dts string, buildArgsPrefix string, transfo
 		}
 
 		depPkgName, depPkgVersion, subPath := splitEsmPath(specifier)
-		// [warning] names from untrusted declarations (e.g. `declare module "*.svg"`) must not reach the registry
+		// names from untrusted declarations (e.g. `declare module "*.svg"`) must not reach the registry
 		if !npm.ValidatePackageName(depPkgName) {
 			return rawSpecifier, nil
 		}
