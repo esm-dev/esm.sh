@@ -90,16 +90,22 @@ func Add() {
 }
 
 func updateImportMap(specifiers []string, all bool, noPrompt bool, noSRI bool, download bool) (err error) {
-	imports := make([]importmap.Import, 0, len(specifiers))
-	seen := make(map[string]bool, len(specifiers))
-	for _, specifier := range specifiers {
-		if seen[specifier] {
+	last := make(map[string]int, len(specifiers))
+	for i, specifier := range specifiers {
+		last[specifier] = i
+	}
+	imports := make([]importmap.Import, 0, len(last))
+	var starter string
+	for i, specifier := range specifiers {
+		if last[specifier] != i {
 			continue
 		}
-		seen[specifier] = true
 		imp, err := importmap.ParseSpecifier(specifier)
 		if err != nil {
 			return err
+		}
+		if specifier == specifiers[0] {
+			starter = imp.Specifier(false)
 		}
 		imports = append(imports, imp)
 	}
@@ -211,7 +217,7 @@ func updateImportMap(specifiers []string, all bool, noPrompt bool, noSRI bool, d
 		if err := addImports(importMap, imports, all, noPrompt, noSRI, downloadDir); err != nil {
 			return err
 		}
-		err = os.WriteFile(indexHtml, fmt.Appendf(nil, htmlTemplate, importMap.FormatJSON(2), imports[0].Specifier(false)), 0644)
+		err = os.WriteFile(indexHtml, fmt.Appendf(nil, htmlTemplate, importMap.FormatJSON(2), starter), 0644)
 		if err == nil {
 			fmt.Println(term.Dim("Created index.html with importmap script."))
 		}
@@ -242,7 +248,8 @@ func addImports(im *importmap.ImportMap, imports []importmap.Import, all bool, n
 	}
 	if all {
 		var subModules []importmap.Import
-		for _, imp := range resolved {
+		offsets := make([]int, len(resolved)+1)
+		for i, imp := range resolved {
 			for _, exportPath := range imp.Exports {
 				if validateExportPath(exportPath) {
 					sub := imp.Import
@@ -250,12 +257,21 @@ func addImports(im *importmap.ImportMap, imports []importmap.Import, all bool, n
 					subModules = append(subModules, sub)
 				}
 			}
+			offsets[i+1] = len(subModules)
 		}
-		subs, err := fetch(subModules)
-		if err != nil {
-			return err
+		if len(subModules) > 0 {
+			subs, err := fetch(subModules)
+			if err != nil {
+				return err
+			}
+			// Apply each package's exports before the next argument.
+			ordered := make([]importmap.ImportMeta, 0, len(resolved)+len(subs))
+			for i, imp := range resolved {
+				ordered = append(ordered, imp)
+				ordered = append(ordered, subs[offsets[i]:offsets[i+1]]...)
+			}
+			resolved = ordered
 		}
-		resolved = append(resolved, subs...)
 	}
 
 	var added, warnings []string

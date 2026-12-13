@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -317,7 +318,7 @@ func TestPackageNotFoundCache(t *testing.T) {
 			defer deleteCacheItemsWithPrefix("npm:" + test.name + "@")
 			reg := &NpmRegistry{NpmRegistryConfig: NpmRegistryConfig{Registry: npmRegistry}}
 			npmrc := &NpmRC{globalRegistry: reg}
-			defer npmrc.purgeResolutions(test.name)
+			defer npmrc.purgeResolutions(EsmPath{PkgName: test.name})
 			requests := 0
 			http.DefaultTransport = ghTestTransport(func(r *http.Request) (*http.Response, error) {
 				requests++
@@ -1017,11 +1018,11 @@ func TestRegistryCooldown(t *testing.T) {
 func TestPurgeDuringRegistryMiss(t *testing.T) {
 	useNegativeCache(t)
 	const name = "purge-miss-test"
-	rc := &NpmRC{globalRegistry: &NpmRegistry{NpmRegistryConfig: NpmRegistryConfig{Registry: npmRegistry}}}
+	rc := newTestNpmRC()
 	transport := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = transport })
 	http.DefaultTransport = ghTestTransport(func(*http.Request) (*http.Response, error) {
-		rc.purgeResolutions(name)
+		rc.purgeResolutions(EsmPath{PkgName: name})
 		return &http.Response{StatusCode: 404, Body: http.NoBody}, nil
 	})
 	if _, err := rc.getPackageInfo(name, "^1"); err == nil {
@@ -1030,6 +1031,25 @@ func TestPurgeDuringRegistryMiss(t *testing.T) {
 	if keys, err := negativeCache.delete("404:"+npmRegistry+name+"@", true); err != nil || len(keys) != 0 {
 		t.Fatalf("old request restored purged misses: %v, %v", keys, err)
 	}
+}
+
+func TestRegistryMissBatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		useNegativeCache(t)
+		name := t.Name()
+		epoch := npmResolutionEpoch(name).Load()
+		start := time.Now()
+		var wg sync.WaitGroup
+		for _, version := range []string{"1", "2"} {
+			wg.Go(func() {
+				cacheRegistryMiss(name, epoch, "404:"+name+"@"+version, "not found")
+			})
+		}
+		wg.Wait()
+		if elapsed := time.Since(start); elapsed != negativeCache.MaxBatchDelay {
+			t.Fatalf("expected a single batch, took %v", elapsed)
+		}
+	})
 }
 
 func TestVersionRouteProbe(t *testing.T) {

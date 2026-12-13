@@ -290,7 +290,7 @@ RETRY:
 		return nil, nil, fmt.Errorf("version %s of '%s' not found", version, pkgName)
 	}
 
-	release := lockNpmResolution(pkgName)
+	release := lockNpmResolution(pkgName, true)
 	if epoch == npmResolutionEpoch(pkgName).Load() {
 		packumentCache.Add(packumentKey, &metadata)
 	}
@@ -419,7 +419,7 @@ func invalidateDistTagCacheIfNewer(pkgName string, version string) {
 	if !ok || !semverLessThan(latest.Version, version) {
 		return
 	}
-	unlock := lockNpmResolution(pkgName)
+	unlock := lockNpmResolution(pkgName, true)
 	defer unlock()
 	v, _ = getCacheItem(key)
 	latest, ok = v.(*npm.PackageJSON)
@@ -533,9 +533,10 @@ func (npmrc *NpmRC) installPackageOnce(ctx context.Context, pkg npm.Package) (pa
 	if message := negativeCache.get(missingKey); message != "" {
 		return nil, errors.New(message)
 	}
+	epoch := npmResolutionEpoch(pkg.Name).Load()
 	defer func() {
 		if err != nil && strings.HasSuffix(err.Error(), " not found") && (strings.HasPrefix(err.Error(), "tarball of package") || strings.HasPrefix(err.Error(), "github: repo")) {
-			negativeCache.put(missingKey, err.Error(), packageNotFoundTTL)
+			cacheRegistryMiss(pkg.Name, epoch, missingKey, err.Error())
 		}
 	}()
 	if err = ensureDir(npmrc.StoreDir()); err != nil {

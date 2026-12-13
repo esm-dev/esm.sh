@@ -129,7 +129,7 @@ func resolveBuildArgs(ctx context.Context, npmrc *NpmRC, installDir string, args
 	if len(args.Alias) == 0 && len(args.Deps) == 0 && args.External.Len() == 0 {
 		return nil
 	}
-	deps := make(map[string]bool)
+	var deps map[string]bool
 	var visit func(npm.Package) error
 	visit = func(pkg npm.Package) error {
 		if deps[pkg.Name] {
@@ -159,12 +159,13 @@ func resolveBuildArgs(ctx context.Context, npmrc *NpmRC, installDir string, args
 			return err
 		}
 
-		children := make(map[string]string, len(p.Dependencies)+len(p.PeerDependencies))
-		maps.Copy(children, p.Dependencies)
-		maps.Copy(children, p.PeerDependencies)
 		if pkg.Name == esm.PkgName {
 			// Skip the tree when every argument refers to a direct dependency.
-			for name := range children {
+			deps = make(map[string]bool, len(p.Dependencies)+len(p.PeerDependencies))
+			for name := range p.Dependencies {
+				deps[name] = true
+			}
+			for name := range p.PeerDependencies {
 				deps[name] = true
 			}
 			direct := true
@@ -185,6 +186,14 @@ func resolveBuildArgs(ctx context.Context, npmrc *NpmRC, installDir string, args
 		}
 
 		deps[pkg.Name] = true
+		children := p.Dependencies
+		if len(children) == 0 {
+			children = p.PeerDependencies
+		} else if len(p.PeerDependencies) > 0 {
+			children = make(map[string]string, len(p.Dependencies)+len(p.PeerDependencies))
+			maps.Copy(children, p.Dependencies)
+			maps.Copy(children, p.PeerDependencies)
+		}
 		for name, version := range children {
 			if override, ok := args.Deps[name]; ok {
 				version = override

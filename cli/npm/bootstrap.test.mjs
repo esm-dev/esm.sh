@@ -27,7 +27,7 @@ for (const platform of ["darwin", "linux", "win32"]) {
       const result = spawnSync("node", ["--input-type=module", "-e", `
         import assert from "node:assert/strict";
         import childProcess from "node:child_process";
-        import { existsSync, readFileSync } from "node:fs";
+        import { existsSync, readFileSync, rmSync } from "node:fs";
         import { syncBuiltinESMExports } from "node:module";
         import { gzipSync } from "node:zlib";
 
@@ -62,6 +62,13 @@ for (const platform of ["darwin", "linux", "win32"]) {
         await import("./${pkg.bin["esm.sh"]}?retry");
         assert.equal(runs, 2);
         assert.equal(calls, 3);
+
+        rmSync(cached);
+        await import("./install.mjs");
+        assert.equal(readFileSync(cached, "utf8"), "working");
+        await import("./${pkg.bin["esm.sh"]}?installed");
+        assert.equal(runs, 3);
+        assert.equal(calls, 4);
       `], { cwd, encoding: "utf8" });
       expect(result.status, result.stderr).toBe(0);
     });
@@ -78,6 +85,8 @@ test("postinstall uses the native package and preserves the command exit status"
   const install = spawnSync(node, [script], { cwd, encoding: "utf8" });
   expect(install.status, install.stderr).toBe(0);
   const command = join(cwd, pkg.bin["esm.sh"]);
-  const result = spawnSync(ext ? node : command, [...(ext ? [command] : []), "-e", "process.exit(23)"], { cwd });
-  expect(result.status).toBe(23);
+  const args = ["-e", "process.exit(23)"];
+  // Yarn runs .mjs commands with Node even when the file is executable.
+  expect(spawnSync(node, [command, ...args], { cwd }).status).toBe(23);
+  if (!ext) expect(spawnSync(command, args, { cwd }).status).toBe(23);
 });

@@ -65,8 +65,9 @@ func TestEncodeBuildArgs(t *testing.T) {
 func TestResolveBuildArgsExternalWithoutWalkingDeps(t *testing.T) {
 	wd := t.TempDir()
 	for name, contents := range map[string]string{
-		"example": `{"name":"example","dependencies":{"broken":"1.0.0"}}`,
+		"example": `{"name":"example","dependencies":{"broken":"1.0.0"},"peerDependencies":{"peer":"1.0.0"}}`,
 		"broken":  `invalid package metadata`,
+		"peer":    `invalid package metadata`,
 	} {
 		pkgDir := filepath.Join(wd, "node_modules", name)
 		if err := os.MkdirAll(pkgDir, 0755); err != nil {
@@ -76,7 +77,7 @@ func TestResolveBuildArgsExternalWithoutWalkingDeps(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, external := range []string{"node:fs", "example", "example/*", "broken/*", "node:sqlite", "node:test/reporters"} {
+	for _, external := range []string{"node:fs", "example", "example/*", "broken/*", "peer", "node:sqlite", "node:test/reporters"} {
 		t.Run(external, func(t *testing.T) {
 			args := BuildArgs{External: *set.NewReadOnly(external)}
 			err := resolveBuildArgs(context.Background(), nil, wd, &args, EsmPath{PkgName: "example", PkgVersion: "1.0.0", SubPath: "sub"})
@@ -93,8 +94,8 @@ func TestResolveBuildArgsExternalWithoutWalkingDeps(t *testing.T) {
 func TestResolveBuildArgsExternalPatterns(t *testing.T) {
 	wd := t.TempDir()
 	for name, contents := range map[string]string{
-		"example":         `{"name":"example","dependencies":{"dep":"1.0.0"}}`,
-		"dep":             `{"name":"dep","dependencies":{"css-in-js-utils":"2.0.1","@scope/pkg":"1.0.0"}}`,
+		"example":         `{"name":"example","peerDependencies":{"dep":"1.0.0"}}`,
+		"dep":             `{"name":"dep","dependencies":{"css-in-js-utils":"2.0.1"},"peerDependencies":{"@scope/pkg":"1.0.0"}}`,
 		"css-in-js-utils": `{"name":"css-in-js-utils"}`,
 		"@scope/pkg":      `{"name":"@scope/pkg"}`,
 	} {

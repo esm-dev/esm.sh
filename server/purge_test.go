@@ -720,6 +720,38 @@ func TestPurgeLegacyMetadata(t *testing.T) {
 	}
 }
 
+func TestPurgeDuringInstallMiss(t *testing.T) {
+	useNegativeCache(t)
+	previous, transport := config, http.DefaultTransport
+	config = &Config{WorkDir: t.TempDir(), NpmQueryCacheTTL: 60}
+	t.Cleanup(func() { config, http.DefaultTransport = previous, transport })
+	rc := newTestNpmRC()
+	fs, metaDB, logger := newPurgeTestEnv(t)
+	for _, esm := range []EsmPath{
+		{PkgName: "purge-tarball", PkgVersion: "1.0.0"},
+		{PkgName: "owner/repo", PkgVersion: "abc1234", GhPrefix: true},
+		{PkgName: "purge-preview", PkgVersion: "abc1234", PrPrefix: true},
+	} {
+		if !esm.GhPrefix && !esm.PrPrefix {
+			setCacheItem("npm:"+esm.PackageId(), &npm.PackageJSON{
+				Name: esm.PkgName, Version: esm.PkgVersion, Dist: npm.NpmPackageDist{Tarball: npmRegistry + "purge-tarball.tgz"},
+			}, time.Minute)
+		}
+		http.DefaultTransport = ghTestTransport(func(*http.Request) (*http.Response, error) {
+			if _, err := purgePackageCache(rc, metaDB, fs, logger, esm, false, "", ""); err != nil {
+				return nil, err
+			}
+			return &http.Response{StatusCode: 404, Body: http.NoBody}, nil
+		})
+		if _, err := rc.installPackage(esm.Package()); err == nil || !strings.HasSuffix(err.Error(), " not found") {
+			t.Fatalf("%s: expected a missing tarball, got %v", esm.PackageId(), err)
+		}
+		if msg := rc.getCachedPackageNotFound(esm.Package()); msg != "" {
+			t.Errorf("%s: old install restored a purged miss: %s", esm.PackageId(), msg)
+		}
+	}
+}
+
 func TestPurgeWaitsForMetadataLookup(t *testing.T) {
 	oldWorkDir := config.WorkDir
 	config.WorkDir = t.TempDir()

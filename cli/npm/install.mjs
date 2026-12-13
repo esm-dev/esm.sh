@@ -1,20 +1,17 @@
 import { chmodSync, linkSync, renameSync, rmSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { cached, download, nativeBinary } from "./bin/binary.mjs";
 
-const windows = process.platform === "win32";
-const launcher = fileURLToPath(new URL("./bin/esm.mjs", import.meta.url));
-const temp = launcher + "." + process.pid + ".link";
+const temp = cached + "." + process.pid + ".link";
 
 try {
   const native = nativeBinary();
-  if (!windows) {
+  if (process.platform !== "win32") {
     linkSync(native, temp);
     chmodSync(temp, 0o755);
-    renameSync(temp, launcher);
+    renameSync(temp, cached);
   }
 } catch {
-  await download(windows ? cached : launcher);
+  await download();
 } finally {
   rmSync(temp, { force: true });
 }

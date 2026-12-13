@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -179,21 +180,52 @@ func TestAddImportsInArgumentOrder(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		version, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/ordered@"), "/")
-		fmt.Fprintf(w, `{"version":"%s","exports":["./client","./style.css","./*"]}`, version)
-	}))
-	defer cdn.Close()
-	im := importmap.Blank()
-	im.SetConfig(importmap.Config{CDN: cdn.URL})
-	imports := []importmap.Import{{Name: "ordered", Version: "2.0.0"}, {Name: "ordered", Version: "1.0.0"}}
-	if err := addImports(im, imports, true, true, true, ""); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"ordered", "ordered/client"} {
-		if got, _ := im.Imports.Get(name); !strings.Contains(got, "/ordered@1.0.0/") || im.Imports.Len() != 2 {
-			t.Fatalf("unexpected import map: %s", im.FormatJSON(2))
+	transport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = transport })
+	http.DefaultTransport = cliTestTransport(func(r *http.Request) (*http.Response, error) {
+		version, _, sub := strings.Cut(strings.TrimPrefix(r.URL.Path, "/ordered@"), "/")
+		exports := "[]"
+		if !sub {
+			exports = `["./client","./style.css","./*"]`
 		}
+		body := fmt.Sprintf(`{"version":%q,"exports":%s}`, version, exports)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	for _, tc := range []struct {
+		args         []string
+		root, client string
+	}{
+		{[]string{"ordered@2.0.0", "ordered@1.0.0"}, "1.0.0", "1.0.0"},
+		{[]string{"ordered@1.0.0", "ordered@2.0.0/client"}, "1.0.0", "2.0.0"},
+		{[]string{"ordered@1.0.0", "ordered@2.0.0/client", "ordered@1.0.0"}, "1.0.0", "1.0.0"},
+		{[]string{"ordered@1.0.0", "ordered@2.0.0", "ordered@1.0.0"}, "1.0.0", ""},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			if err := updateImportMap(tc.args, tc.client != "", true, true, false); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile("index.html")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(data), `import * as mod from "ordered";`) {
+				t.Fatal("starter should import the first argument")
+			}
+			_, raw, _ := strings.Cut(string(data), `<script type="importmap">`)
+			raw, _, _ = strings.Cut(raw, "</script>")
+			var im importmap.ImportMapJson
+			if err := json.Unmarshal([]byte(raw), &im); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]string{"ordered": "https://esm.sh/ordered@" + tc.root + "/es2022/ordered.mjs"}
+			if tc.client != "" {
+				want["ordered/client"] = "https://esm.sh/ordered@" + tc.client + "/es2022/client.mjs"
+			}
+			if !maps.Equal(im.Imports, want) {
+				t.Fatalf("imports = %v, want %v", im.Imports, want)
+			}
+		})
 	}
 }
 

@@ -12,7 +12,7 @@ export function nativeBinary() {
   return createRequire(import.meta.url).resolve(`@esm.sh/cli-${target}/bin/esm.sh${extension}`);
 }
 
-export async function download(destination = cached) {
+export async function download() {
   if (!["darwin", "linux", "win32"].includes(platform) || !["arm64", "x64"].includes(arch)) {
     throw new Error(`Unsupported platform: ${target}`);
   }
@@ -24,16 +24,16 @@ export async function download(destination = cached) {
     throw new Error(`Download ${url}: <${res.statusText}>`);
   }
   // A failed download must leave the launcher and any working binary intact.
-  const temp = destination + "." + process.pid;
+  const temp = cached + "." + process.pid;
   try {
     const stream = res.body.pipeThrough(new DecompressionStream("gzip"));
     const file = createWriteStream(temp, { flags: "wx" });
     await stream.pipeTo(Writable.toWeb(file));
     if (!file.bytesWritten) throw new Error("Empty CLI download");
     chmodSync(temp, 0o755);
-    renameSync(temp, destination);
+    renameSync(temp, cached);
   } finally {
     rmSync(temp, { force: true });
   }
-  return destination;
+  return cached;
 }
