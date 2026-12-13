@@ -68,7 +68,7 @@ func websiteRouter(store storage.Storage, db *websiteDB, logger *log.Logger, nex
 				case err != nil:
 					writeStatus(w, 500, "could not read website record")
 				default:
-					sites.serve(w, r, id, record, version > 0)
+					sites.serve(w, r, id, record)
 				}
 				return
 			}
@@ -224,7 +224,7 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 	writeJSON(w, 201, result)
 }
 
-func (s *websiteServer) serve(w http.ResponseWriter, r *http.Request, id string, record websiteRecord, immutable bool) {
+func (s *websiteServer) serve(w http.ResponseWriter, r *http.Request, id string, record websiteRecord) {
 	prefix := fmt.Sprintf("websites/%d/%s/", record.owner, id)
 	version := record.version
 	if version == 0 {
@@ -267,7 +267,7 @@ func (s *websiteServer) serve(w http.ResponseWriter, r *http.Request, id string,
 			return
 		}
 	}
-	website.ServeFiles(w, r, files, version, immutable, func(ctx context.Context, name string) ([]byte, error) {
+	website.ServeFiles(w, r, files, version, func(ctx context.Context, name string) ([]byte, error) {
 		return s.builtFile(ctx, prefix+strconv.Itoa(version), name, files, version)
 	})
 }

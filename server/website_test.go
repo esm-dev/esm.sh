@@ -151,30 +151,30 @@ func TestWebsiteDeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 	type route struct {
-		path            string
-		status          int
-		contains, cache string
+		path     string
+		status   int
+		contains string
 	}
 	checkRoutes := func(cases []route) {
 		t.Helper()
 		for _, tc := range cases {
 			res := call("GET", url+tc.path, "", nil)
-			if res.Code != tc.status || !strings.Contains(res.Body.String(), tc.contains) || res.Header().Get("Cache-Control") != tc.cache {
+			if res.Code != tc.status || !strings.Contains(res.Body.String(), tc.contains) || res.Header().Get("Cache-Control") != ccWebsite {
 				t.Errorf("%s: %d %v %s", tc.path, res.Code, res.Header(), res.Body)
 			}
 		}
 	}
 	checkRoutes([]route{
-		{"/", 200, `<html data-appid="` + site.AppID + `">`, ccWebsite},
-		{"/", 200, "rev=1&amp;x=1#ok", ccWebsite}, {"/", 200, `src="https://esm.sh/external.js"`, ccWebsite},
-		{"/", 200, `"entry":"./main.ts?rev=1"`, ccWebsite},
-		{"/", 200, `"/main.ts?rev=1":{`, ccWebsite}, {"/", 200, `"./dep.js?rev=1":"https://example.org/dep.js"`, ccWebsite},
-		{"/main.ts?rev=1", 200, "./dep.js?rev=1", ccImmutable}, {"/style.css?rev=1", 200, ".ok{}", ccImmutable},
-		{"/main.ts?rev=1", 200, `"lib"`, ccImmutable}, {"/main.ts?rev=1", 200, `"pkg/core"`, ccImmutable},
-		{"/main.ts?rev=1", 200, `import("lib")`, ccImmutable},
-		{"/about", 200, "original page", ccWebsite}, {"/nope", 404, "missing", ccWebsite}, {"/pic.png", 200, string([]byte{1, 2, 3}), ccWebsite},
-		{"/main.ts?rev=3", 404, "version not found", ccWebsite},
-		{"/@hmr?dev", 404, "missing", ccWebsite}, {"/@hmr-ws?dev", 404, "missing", ccWebsite},
+		{"/", 200, `<html data-appid="` + site.AppID + `">`},
+		{"/", 200, "rev=1&amp;x=1#ok"}, {"/", 200, `src="https://esm.sh/external.js"`},
+		{"/", 200, `"entry":"./main.ts?rev=1"`},
+		{"/", 200, `"/main.ts?rev=1":{`}, {"/", 200, `"./dep.js?rev=1":"https://example.org/dep.js"`},
+		{"/main.ts?rev=1", 200, "./dep.js?rev=1"}, {"/style.css?rev=1", 200, ".ok{}"},
+		{"/main.ts?rev=1", 200, `"lib"`}, {"/main.ts?rev=1", 200, `"pkg/core"`},
+		{"/main.ts?rev=1", 200, `import("lib")`},
+		{"/about", 200, "original page"}, {"/nope", 404, "missing"}, {"/pic.png", 200, string([]byte{1, 2, 3})},
+		{"/main.ts?rev=3", 404, "version not found"},
+		{"/@hmr?dev", 404, "missing"}, {"/@hmr-ws?dev", 404, "missing"},
 	})
 	for path, runtime := range map[string]string{"/": "https://esm.sh/react@19/jsx-runtime", "/Button.tsx": `"react/jsx-runtime"`} {
 		withDev := call("GET", url+path+"?dev&rev=1", "", nil)
@@ -268,19 +268,19 @@ func TestWebsiteDeployment(t *testing.T) {
 	defer restored.close()
 	router = websiteRouter(store, restored, logger, next)
 	checkRoutes([]route{
-		{"/?rev=1", 200, "rev=1&amp;x=1#ok", ccImmutable},
-		{"/?rev=2", 200, "New home", ccImmutable},
-		{"/", 200, "rev=8&amp;x=1#ok", ccWebsite},
-		{"/about?rev=1", 200, "original page", ccImmutable},
-		{"/about?version=1", 200, "New about page", ccWebsite},
-		{"/about", 200, "New about page", ccWebsite},
-		{"/main.ts?rev=1", 200, "one", ccImmutable},
-		{"/style.css?rev=1", 200, ".ok{}", ccImmutable},
-		{"/pic.png?rev=1", 200, string([]byte{1, 2, 3}), ccImmutable},
-		{"/missing?rev=1", 404, "missing", ccWebsite},
-		{"/missing?rev=2", 200, "New home", ccImmutable},
-		{"/?rev=7", 404, "version not found", ccWebsite},
-		{"/?rev=bad", 400, "invalid version", ccWebsite},
+		{"/?rev=1", 200, "rev=1&amp;x=1#ok"},
+		{"/?rev=2", 200, "New home"},
+		{"/", 200, "rev=8&amp;x=1#ok"},
+		{"/about?rev=1", 200, "original page"},
+		{"/about?version=1", 200, "New about page"},
+		{"/about", 200, "New about page"},
+		{"/main.ts?rev=1", 200, "one"},
+		{"/style.css?rev=1", 200, ".ok{}"},
+		{"/pic.png?rev=1", 200, string([]byte{1, 2, 3})},
+		{"/missing?rev=1", 404, "missing"},
+		{"/missing?rev=2", 200, "New home"},
+		{"/?rev=7", 404, "version not found"},
+		{"/?rev=bad", 400, "invalid version"},
 	})
 }
 

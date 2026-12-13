@@ -101,7 +101,7 @@ func (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	website.ServeFiles(w, r, files, 0, false, func(ctx context.Context, name string) ([]byte, error) {
+	website.ServeFiles(w, r, files, 0, func(ctx context.Context, name string) ([]byte, error) {
 		ext := path.Ext(name)
 		refresh := framework != "" && website.IsModule(ext) && ext != ".svelte" && ext != ".vue"
 		if !refresh && !website.NeedsBuild(name, files[name], 0) {

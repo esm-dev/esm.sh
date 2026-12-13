@@ -196,7 +196,7 @@ func websiteHTML(source []byte, page string, version int, fallback bool) []byte 
 	return out.Bytes()
 }
 
-func ServeFiles(w http.ResponseWriter, r *http.Request, files map[string][]byte, version int, pinned bool, build func(context.Context, string) ([]byte, error)) {
+func ServeFiles(w http.ResponseWriter, r *http.Request, files map[string][]byte, version int, build func(context.Context, string) ([]byte, error)) {
 	var err error
 	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 	if name == "" {
@@ -245,9 +245,6 @@ func ServeFiles(w http.ResponseWriter, r *http.Request, files map[string][]byte,
 			WriteStatus(w, 500, err.Error())
 			return
 		}
-	}
-	if pinned && status == 200 {
-		w.Header().Set("Cache-Control", CacheImmutable)
 	}
 	if ct == "" {
 		ct = "application/octet-stream"
