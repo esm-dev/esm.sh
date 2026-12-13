@@ -175,6 +175,45 @@ func TestUpdateImportMapWithoutScript(t *testing.T) {
 	}
 }
 
+func TestAddImportsInArgumentOrder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		version, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/ordered@"), "/")
+		fmt.Fprintf(w, `{"version":"%s","exports":["./client","./style.css","./*"]}`, version)
+	}))
+	defer cdn.Close()
+	im := importmap.Blank()
+	im.SetConfig(importmap.Config{CDN: cdn.URL})
+	imports := []importmap.Import{{Name: "ordered", Version: "2.0.0"}, {Name: "ordered", Version: "1.0.0"}}
+	if err := addImports(im, imports, true, true, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ordered", "ordered/client"} {
+		if got, _ := im.Imports.Get(name); !strings.Contains(got, "/ordered@1.0.0/") || im.Imports.Len() != 2 {
+			t.Fatalf("unexpected import map: %s", im.FormatJSON(2))
+		}
+	}
+}
+
+func TestTidyWithoutImportMap(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("index.html", []byte("<HTML><title>App</title></HTML>"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat("index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tidy(true); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := os.Stat("index.html"); err != nil || !os.SameFile(before, after) {
+		t.Fatal("tidy replaced a file with no import map", err)
+	}
+}
+
 func TestAddImportsConcurrentErrors(t *testing.T) {
 	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
@@ -186,7 +225,7 @@ func TestAddImportsConcurrentErrors(t *testing.T) {
 	for i := range imports {
 		imports[i] = importmap.Import{Name: fmt.Sprintf("missing-%d", i)}
 	}
-	if addImports(im, imports, false, true, true, "") {
+	if err := addImports(im, imports, false, true, true, ""); err == nil {
 		t.Fatal("invalid imports succeeded")
 	}
 }

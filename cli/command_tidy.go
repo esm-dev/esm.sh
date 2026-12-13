@@ -59,7 +59,8 @@ func tidy(noSRI bool) (err error) {
 	defer f.Close()
 
 	tokenizer := html.NewTokenizer(f)
-	buf := bytes.NewBuffer(nil)
+	var buf bytes.Buffer
+	changed := false
 	for {
 		token := tokenizer.Next()
 		if token == html.ErrorToken {
@@ -133,9 +134,10 @@ func tidy(noSRI bool) (err error) {
 					slices.SortFunc(imports, func(a, b importmap.Import) int {
 						return strings.Compare(a.Specifier(true), b.Specifier(true))
 					})
-					if !addImports(importMap, imports, false, true, noSRI, "") {
-						return fmt.Errorf("could not resolve imports")
+					if err := addImports(importMap, imports, false, true, noSRI, ""); err != nil {
+						return err
 					}
+					changed = true
 					buf.WriteString(importMap.FormatJSON(2))
 					buf.WriteString("\n  ")
 					continue
@@ -143,6 +145,10 @@ func tidy(noSRI bool) (err error) {
 			}
 		}
 		buf.Write(tokenizer.Raw())
+	}
+	if !changed {
+		fmt.Println(term.Dim("No imports found."))
+		return nil
 	}
 	fi, err := f.Stat()
 	f.Close()

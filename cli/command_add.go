@@ -2,21 +2,21 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/esm-dev/esm.sh/internal/importmap"
-	"github.com/ije/gox/set"
 	"github.com/ije/gox/term"
 	"golang.org/x/net/html"
+	terminal "golang.org/x/term"
 )
 
 const addHelpMessage = `Add imports to the "importmap" in index.html
@@ -82,7 +82,7 @@ func Add() {
 		return
 	}
 
-	err := updateImportMap(set.New(specifiers...).Values(), *all || *a, *noPrompt, *noSRI, download)
+	err := updateImportMap(specifiers, *all || *a, *noPrompt, *noSRI, download)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, term.Red("✖︎"), "Failed to add imports: "+err.Error())
 		os.Exit(1)
@@ -90,12 +90,18 @@ func Add() {
 }
 
 func updateImportMap(specifiers []string, all bool, noPrompt bool, noSRI bool, download bool) (err error) {
-	imports := make([]importmap.Import, len(specifiers))
-	for i, specifier := range specifiers {
-		imports[i], err = importmap.ParseSpecifier(specifier)
-		if err != nil {
-			return
+	imports := make([]importmap.Import, 0, len(specifiers))
+	seen := make(map[string]bool, len(specifiers))
+	for _, specifier := range specifiers {
+		if seen[specifier] {
+			continue
 		}
+		seen[specifier] = true
+		imp, err := importmap.ParseSpecifier(specifier)
+		if err != nil {
+			return err
+		}
+		imports = append(imports, imp)
 	}
 	indexHtml, exists, err := lookupClosestFile("index.html")
 	if err != nil {
@@ -171,8 +177,8 @@ func updateImportMap(specifiers []string, all bool, noPrompt bool, noSRI bool, d
 		if err := setImportMapDefaultCDN(importMap); err != nil {
 			return err
 		}
-		if !addImports(importMap, imports, all, noPrompt, noSRI, downloadDir) {
-			return fmt.Errorf("could not resolve imports")
+		if err := addImports(importMap, imports, all, noPrompt, noSRI, downloadDir); err != nil {
+			return err
 		}
 		buf := bytes.NewBuffer(nil)
 		if start >= 0 {
@@ -202,8 +208,8 @@ func updateImportMap(specifiers []string, all bool, noPrompt bool, noSRI bool, d
 		if err := setImportMapDefaultCDN(importMap); err != nil {
 			return err
 		}
-		if !addImports(importMap, imports, all, noPrompt, noSRI, downloadDir) {
-			return fmt.Errorf("could not resolve imports")
+		if err := addImports(importMap, imports, all, noPrompt, noSRI, downloadDir); err != nil {
+			return err
 		}
 		err = os.WriteFile(indexHtml, fmt.Appendf(nil, htmlTemplate, importMap.FormatJSON(2), imports[0].Specifier(false)), 0644)
 		if err == nil {
@@ -213,146 +219,97 @@ func updateImportMap(specifiers []string, all bool, noPrompt bool, noSRI bool, d
 	return
 }
 
-func addImports(im *importmap.ImportMap, imports []importmap.Import, all bool, noPrompt bool, noSRI bool, downloadDir string) bool {
-	term.HideCursor()
-	defer term.ShowCursor()
-
-	startTime := time.Now()
-	spinner := term.NewSpinner(term.SpinnerConfig{})
-	spinner.Start()
-
-	// stop spinner and print errors
-	onErrors := func(errors []error) {
-		spinner.Stop()
-		for _, err := range errors {
-			fmt.Println(term.Red("[error]"), err.Error())
-		}
+func addImports(im *importmap.ImportMap, imports []importmap.Import, all bool, noPrompt bool, noSRI bool, downloadDir string) error {
+	interactive := terminal.IsTerminal(int(os.Stdout.Fd()))
+	if interactive {
+		fmt.Println(term.Dim("Resolving imports..."))
 	}
-
-	var resolvedImports []importmap.ImportMeta
-	var addedSpecifiers []string
-	var warnings []string
-	var errors []error
-	var lock sync.Mutex
-	var wg sync.WaitGroup
-	for _, imp := range imports {
-		wg.Go(func() {
-			imp, err := im.FetchImportMeta(imp)
-			lock.Lock()
-			defer lock.Unlock()
-			if err != nil {
-				errors = append(errors, err)
-				return
-			}
-			resolvedImports = append(resolvedImports, imp)
-		})
-	}
-	wg.Wait()
-
-	if len(errors) > 0 {
-		onErrors(errors)
-		return false
-	}
-
-	if all {
+	fetch := func(batch []importmap.Import) ([]importmap.ImportMeta, error) {
+		results := make([]importmap.ImportMeta, len(batch))
+		errs := make([]error, len(batch))
 		var wg sync.WaitGroup
-		for _, imp := range resolvedImports {
-			if len(imp.Exports) > 0 {
-				for _, exportPath := range imp.Exports {
-					if validateExportPath(exportPath) {
-						wg.Go(func() {
-							meta, err := im.FetchImportMeta(importmap.Import{
-								Name:    imp.Name,
-								Version: imp.Version,
-								SubPath: exportPath[2:],
-								Github:  imp.Github,
-								Jsr:     imp.Jsr,
-								Dev:     imp.Dev,
-							})
-							lock.Lock()
-							defer lock.Unlock()
-							if err != nil {
-								errors = append(errors, err)
-								return
-							}
-							resolvedImports = append(resolvedImports, meta)
-						})
-					}
-				}
-			}
+		for i, imp := range batch {
+			wg.Go(func() {
+				results[i], errs[i] = im.FetchImportMeta(imp)
+			})
 		}
 		wg.Wait()
-		if len(errors) > 0 {
-			onErrors(errors)
-			return false
+		return results, errors.Join(errs...)
+	}
+	resolved, err := fetch(imports)
+	if err != nil {
+		return err
+	}
+	if all {
+		var subModules []importmap.Import
+		for _, imp := range resolved {
+			for _, exportPath := range imp.Exports {
+				if validateExportPath(exportPath) {
+					sub := imp.Import
+					sub.SubPath = exportPath[2:]
+					subModules = append(subModules, sub)
+				}
+			}
 		}
+		subs, err := fetch(subModules)
+		if err != nil {
+			return err
+		}
+		resolved = append(resolved, subs...)
 	}
 
-	for _, imp := range resolvedImports {
-		warns, errors := im.AddImport(imp, noSRI || downloadDir != "")
-		if len(errors) > 0 {
-			onErrors(errors)
-			return false
+	var added, warnings []string
+	for _, imp := range resolved {
+		warns, errs := im.AddImport(imp, noSRI || downloadDir != "")
+		if len(errs) > 0 {
+			return errors.Join(errs...)
 		}
 		warnings = append(warnings, warns...)
-		addedSpecifiers = append(addedSpecifiers, imp.Specifier(false))
+		added = append(added, imp.Specifier(false))
 	}
-
-	spinner.Stop()
-
-	if !noPrompt && !all {
-		term := newTermRaw()
-		if term.isTTY() {
-			for _, imp := range resolvedImports {
-				if imp.SubPath == "" && len(imp.Exports) > 0 {
-					var subModules = make([]string, 0, len(imp.Exports)+1)
-					for _, exportPath := range imp.Exports {
-						if validateExportPath(exportPath) {
-							subModules = append(subModules, exportPath[2:])
-						}
+	if interactive && !noPrompt && !all {
+		raw := newTermRaw()
+		if raw.isTTY() {
+			term.HideCursor()
+			defer term.ShowCursor()
+			for _, imp := range resolved {
+				if imp.SubPath != "" || len(imp.Exports) == 0 {
+					continue
+				}
+				var subModules []string
+				for _, exportPath := range imp.Exports {
+					if validateExportPath(exportPath) {
+						subModules = append(subModules, exportPath[2:])
 					}
-					if len(subModules) > 0 {
-						ui := &subModuleSelectUI{term: term, im: im, mainImport: &imp, noSRI: noSRI || downloadDir != ""}
-						ui.init(subModules)
-						if ui.termHeight >= 4 {
-							ui.show()
-							addedSpecifiers = []string{}
-							for i := range ui.subModules {
-								if ui.state[i] == 1 {
-									addedSpecifiers = append(addedSpecifiers, ui.toSpecifier(i, false))
-								}
-							}
+				}
+				ui := subModuleSelectUI{term: raw, im: im, mainImport: &imp, noSRI: noSRI || downloadDir != ""}
+				ui.init(subModules)
+				if len(subModules) > 0 && ui.termHeight >= 4 {
+					ui.show()
+					for i, state := range ui.state {
+						if state == subModuleAdded {
+							added = append(added, ui.toSpecifier(i, false))
 						}
 					}
 				}
 			}
 		}
 	}
-
 	if downloadDir != "" {
-		spinner.Start()
 		if err := downloadImports(im, downloadDir, noSRI); err != nil {
-			onErrors([]error{err})
-			return false
+			return err
 		}
-		spinner.Stop()
 	}
-
-	sort.Strings(addedSpecifiers)
-	for _, specifier := range addedSpecifiers {
+	slices.Sort(added)
+	for _, specifier := range slices.Compact(added) {
 		if value, ok := im.Imports.Get(specifier); ok {
 			fmt.Println(term.Green("✔"), specifier, term.Dim("→"), term.Dim(value))
 		}
 	}
-
-	if len(warnings) > 0 {
-		for _, warning := range warnings {
-			fmt.Println(term.Yellow("[warn]"), warning)
-		}
+	for _, warning := range warnings {
+		fmt.Fprintln(os.Stderr, term.Yellow("[warn]"), warning)
 	}
-
-	fmt.Println(term.Green("✦"), "Done in", term.Dim(time.Since(startTime).String()))
-	return true
+	return nil
 }
 
 // subModuleState is the state of a row in the sub-module picker:
