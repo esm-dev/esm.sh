@@ -126,182 +126,140 @@ func encodeBuildArgs(args BuildArgs, isDts bool) string {
 
 // resolveBuildArgs resolves `alias`, `deps`, `external` of the build args
 func resolveBuildArgs(ctx context.Context, npmrc *NpmRC, installDir string, args *BuildArgs, esm EsmPath) error {
-	if len(args.Alias) > 0 || len(args.Deps) > 0 || args.External.Len() > 0 {
-		// quick check if the alias, deps, external are all in dependencies of the package
-		deps, ok, err := func() (deps *set.Set[string], ok bool, err error) {
-			var p *npm.PackageJSON
-			pkgJsonPath := path.Join(installDir, "node_modules", esm.PkgName, "package.json")
-			defer useNpmPackageDir(ctx, path.Dir(pkgJsonPath))()
-			if _, overridden := args.Deps[esm.PkgName]; !overridden && existsFile(pkgJsonPath) {
-				var raw npm.PackageJSONRaw
-				err = utils.ParseJSONFile(pkgJsonPath, &raw)
-				if err == nil {
-					p = raw.ToNpmPackage()
-				}
-			} else if esm.GhPrefix || esm.PrPrefix {
-				p, err = npmrc.installPackageContext(ctx, esm.Package())
-			} else {
-				p, err = npmrc.getPackageInfoContext(ctx, esm.PkgName, esm.PkgVersion)
+	if len(args.Alias) == 0 && len(args.Deps) == 0 && args.External.Len() == 0 {
+		return nil
+	}
+	deps := make(map[string]bool)
+	var visit func(npm.Package) error
+	visit = func(pkg npm.Package) error {
+		if deps[pkg.Name] {
+			return nil
+		}
+		var p *npm.PackageJSON
+		var err error
+		filename := path.Join(installDir, "node_modules", pkg.Name, "package.json")
+		defer useNpmPackageDir(ctx, path.Dir(filename))()
+		if _, overridden := args.Deps[pkg.Name]; !overridden && existsFile(filename) {
+			var raw npm.PackageJSONRaw
+			if err := utils.ParseJSONFile(filename, &raw); err != nil {
+				return err
 			}
-			if err != nil {
-				return
-			}
-			deps = set.New[string]()
-			for name := range p.Dependencies {
-				deps.Add(name)
-			}
-			for name := range p.PeerDependencies {
-				deps.Add(name)
-			}
-			if len(args.Alias) > 0 {
-				for from := range args.Alias {
-					if !deps.Has(from) {
-						return nil, false, nil
-					}
+			p = raw.ToNpmPackage()
+		} else if pkg.Github || pkg.PkgPrNew {
+			if pkg.Github {
+				if err := pinGhDependency(ctx, &pkg); err != nil {
+					return err
 				}
 			}
-			if len(args.Deps) > 0 {
-				for name := range args.Deps {
-					if !deps.Has(name) {
-						return nil, false, nil
-					}
-				}
-			}
-			if args.External.Len() > 0 {
-				for _, name := range args.External.Values() {
-					pkgName := toPackageName(name)
-					if strings.HasPrefix(name, "node:") || (pkgName == esm.PkgName && esm.SubPath != "") {
-						continue
-					}
-					if !deps.Has(pkgName) {
-						return nil, false, nil
-					}
-				}
-			}
-			return deps, true, nil
-		}()
+			p, err = npmrc.installPackageContext(ctx, pkg)
+		} else {
+			p, err = npmrc.getPackageInfoContext(ctx, pkg.Name, pkg.Version)
+		}
 		if err != nil {
 			return err
 		}
-		if !ok {
-			deps = set.New[string]()
-			err = walkDeps(ctx, npmrc, installDir, esm.Package(), args.Deps, deps)
-			if err != nil {
+
+		children := make(map[string]string, len(p.Dependencies)+len(p.PeerDependencies))
+		maps.Copy(children, p.Dependencies)
+		maps.Copy(children, p.PeerDependencies)
+		if pkg.Name == esm.PkgName {
+			// Skip the tree when every argument refers to a direct dependency.
+			for name := range children {
+				deps[name] = true
+			}
+			direct := true
+			for name := range args.Alias {
+				direct = direct && deps[name]
+			}
+			for name := range args.Deps {
+				direct = direct && deps[name]
+			}
+			for _, name := range args.External.Values() {
+				pkgName := toPackageName(name)
+				direct = direct && (deps[pkgName] || strings.HasPrefix(name, "node:") || pkgName == esm.PkgName && esm.SubPath != "")
+			}
+			if direct {
+				return nil
+			}
+			clear(deps)
+		}
+
+		deps[pkg.Name] = true
+		for name, version := range children {
+			if override, ok := args.Deps[name]; ok {
+				version = override
+			}
+			dep, err := npm.ResolveDependencyVersion(version)
+			if err != nil || dep.Name == "" {
+				dep = npm.Package{Name: name, Version: version}
+			}
+			if err := visit(dep); err != nil {
 				return err
 			}
 		}
-		if len(args.Alias) > 0 {
-			alias := map[string]string{}
-			for from, to := range args.Alias {
-				if deps.Has(from) {
-					alias[from] = to
-				}
+		return nil
+	}
+	if err := visit(esm.Package()); err != nil {
+		return err
+	}
+	if len(args.Alias) > 0 {
+		alias := map[string]string{}
+		for from, to := range args.Alias {
+			if deps[from] {
+				alias[from] = to
 			}
-			for from, to := range alias {
-				pkgName := toPackageName(to)
-				if pkgName == esm.PkgName {
-					delete(alias, from)
-				} else {
-					deps.Add(pkgName)
-				}
-			}
-			args.Alias = alias
 		}
-		if len(args.Deps) > 0 {
-			depsArg := map[string]string{}
-			for name, version := range args.Deps {
-				if name != esm.PkgName && deps.Has(name) {
-					depsArg[name] = version
-					continue
-				}
-				// fix some edge cases
-				// for example, the package "htm" doesn't declare 'preact' as a dependency explicitly
-				// as a workaround, we check if the package name is in the subPath of the package
-				if esm.SubPath != "" && slices.Contains(strings.Split(esm.SubPath, "/"), name) {
-					depsArg[name] = version
-				}
+		for from, to := range alias {
+			pkgName := toPackageName(to)
+			if pkgName == esm.PkgName {
+				delete(alias, from)
+			} else {
+				deps[pkgName] = true
 			}
-			args.Deps = depsArg
 		}
-		if args.External.Len() > 0 {
-			external := make([]string, 0, args.External.Len())
-			for _, name := range args.External.Values() {
-				if isNodeBuiltinSpecifier(name) {
-					external = append(external, name)
-					continue
-				}
-				namespace := strings.TrimSuffix(name, "/*")
-				isNamespace := strings.HasPrefix(namespace, "@") && !strings.Contains(namespace[1:], "/")
-				if isNamespace {
-					// Add all packages from this namespace that are in deps
-					for _, dep := range deps.Values() {
-						if strings.HasPrefix(dep, namespace+"/") {
-							external = append(external, dep)
-						}
+		args.Alias = alias
+	}
+	if len(args.Deps) > 0 {
+		depsArg := map[string]string{}
+		// Some packages only name the dependency in a subpath, such as htm/preact.
+		subPath := strings.Split(esm.SubPath, "/")
+		for name, version := range args.Deps {
+			if name != esm.PkgName && deps[name] || esm.SubPath != "" && slices.Contains(subPath, name) {
+				depsArg[name] = version
+			}
+		}
+		args.Deps = depsArg
+	}
+	if args.External.Len() > 0 {
+		external := make([]string, 0, args.External.Len())
+		for _, name := range args.External.Values() {
+			if isNodeBuiltinSpecifier(name) {
+				external = append(external, name)
+				continue
+			}
+			namespace := strings.TrimSuffix(name, "/*")
+			isNamespace := strings.HasPrefix(namespace, "@") && !strings.Contains(namespace[1:], "/")
+			if isNamespace {
+				// Add all packages from this namespace that are in deps
+				for dep := range deps {
+					if strings.HasPrefix(dep, namespace+"/") {
+						external = append(external, dep)
 					}
-					// Also keep the namespace itself in external for pattern matching
-					external = append(external, name)
-					continue
 				}
-				pkgName := toPackageName(name)
-				if pkgName == esm.PkgName && esm.SubPath != "" {
-					external = append(external, name)
-					continue
-				}
-				if pkgName != esm.PkgName && deps.Has(pkgName) {
-					external = append(external, name)
-				}
+				// Also keep the namespace itself in external for pattern matching
+				external = append(external, name)
+				continue
 			}
-			args.External = *set.NewReadOnly(external...)
+			pkgName := toPackageName(name)
+			if pkgName == esm.PkgName && esm.SubPath != "" {
+				external = append(external, name)
+				continue
+			}
+			if pkgName != esm.PkgName && deps[pkgName] {
+				external = append(external, name)
+			}
 		}
+		args.External = *set.NewReadOnly(external...)
 	}
 	return nil
-}
-
-func walkDeps(ctx context.Context, npmrc *NpmRC, installDir string, pkg npm.Package, overrides map[string]string, mark *set.Set[string]) (err error) {
-	if mark.Has(pkg.Name) {
-		return
-	}
-	mark.Add(pkg.Name)
-	var p *npm.PackageJSON
-	pkgJsonPath := path.Join(installDir, "node_modules", pkg.Name, "package.json")
-	defer useNpmPackageDir(ctx, path.Dir(pkgJsonPath))()
-	if _, overridden := overrides[pkg.Name]; !overridden && existsFile(pkgJsonPath) {
-		var raw npm.PackageJSONRaw
-		err = utils.ParseJSONFile(pkgJsonPath, &raw)
-		if err == nil {
-			p = raw.ToNpmPackage()
-		}
-	} else if pkg.Github || pkg.PkgPrNew {
-		// a gh ref (branch, tag or semver range) must be pinned to a commit before installing
-		if pkg.Github {
-			err = pinGhDependency(ctx, &pkg)
-		}
-		if err == nil {
-			p, err = npmrc.installPackageContext(ctx, pkg)
-		}
-	} else {
-		p, err = npmrc.getPackageInfoContext(ctx, pkg.Name, pkg.Version)
-	}
-	if err != nil {
-		return
-	}
-	pkgDeps := map[string]string{}
-	maps.Copy(pkgDeps, p.Dependencies)
-	maps.Copy(pkgDeps, p.PeerDependencies)
-	for name, version := range pkgDeps {
-		if override, ok := overrides[name]; ok {
-			version = override
-		}
-		depPkg := npm.Package{Name: name, Version: version}
-		p, e := npm.ResolveDependencyVersion(version)
-		if e == nil && p.Name != "" {
-			depPkg = p
-		}
-		err := walkDeps(ctx, npmrc, installDir, depPkg, overrides, mark)
-		if err != nil {
-			return err
-		}
-	}
-	return
 }

@@ -40,6 +40,14 @@ func lockNpmResolution(pkg string) func() {
 	return cacheMutex.Lock("npm-resolution:" + pkg)
 }
 
+func cacheRegistryMiss(pkg string, epoch uint64, key, message string) {
+	unlock := lockNpmResolution(pkg)
+	defer unlock()
+	if npmResolutionEpoch(pkg).Load() == epoch {
+		negativeCache.put(key, message, packageNotFoundTTL)
+	}
+}
+
 func (rc *NpmRC) resolutionPrefix(pkg string) string {
 	reg, _ := json.Marshal(rc.getRegistryByPackageName(pkg))
 	sum := sha256.Sum256(append(reg, []byte("\x00"+pkg)...))

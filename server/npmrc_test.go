@@ -317,6 +317,7 @@ func TestPackageNotFoundCache(t *testing.T) {
 			defer deleteCacheItemsWithPrefix("npm:" + test.name + "@")
 			reg := &NpmRegistry{NpmRegistryConfig: NpmRegistryConfig{Registry: npmRegistry}}
 			npmrc := &NpmRC{globalRegistry: reg}
+			defer npmrc.purgeResolutions(test.name)
 			requests := 0
 			http.DefaultTransport = ghTestTransport(func(r *http.Request) (*http.Response, error) {
 				requests++
@@ -743,7 +744,7 @@ func TestFetchPackageTarballBackup(t *testing.T) {
 				Registry: primary.URL + "/", BackupRegistry: backup.URL + "/", Token: "secret",
 			}}
 			if test.rateLimited {
-				reg.rateLimited.Store(1)
+				reg.hitRateLimit()
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -995,6 +996,42 @@ func TestPinGhDependency(t *testing.T) {
 	}
 }
 
+func TestRegistryCooldown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var reg NpmRegistry
+		reg.hitRateLimit()
+		time.Sleep(20 * time.Second)
+		reg.hitRateLimit()
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+		if !reg.isRateLimited() {
+			t.Fatal("first timeout ended the second cooldown")
+		}
+		time.Sleep(20 * time.Second)
+		if reg.isRateLimited() {
+			t.Fatal("registry did not recover")
+		}
+	})
+}
+
+func TestPurgeDuringRegistryMiss(t *testing.T) {
+	useNegativeCache(t)
+	const name = "purge-miss-test"
+	rc := &NpmRC{globalRegistry: &NpmRegistry{NpmRegistryConfig: NpmRegistryConfig{Registry: npmRegistry}}}
+	transport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = transport })
+	http.DefaultTransport = ghTestTransport(func(*http.Request) (*http.Response, error) {
+		rc.purgeResolutions(name)
+		return &http.Response{StatusCode: 404, Body: http.NoBody}, nil
+	})
+	if _, err := rc.getPackageInfo(name, "^1"); err == nil {
+		t.Fatal("expected a registry miss")
+	}
+	if keys, err := negativeCache.delete("404:"+npmRegistry+name+"@", true); err != nil || len(keys) != 0 {
+		t.Fatalf("old request restored purged misses: %v, %v", keys, err)
+	}
+}
+
 func TestVersionRouteProbe(t *testing.T) {
 	for _, tt := range []struct {
 		status    int
@@ -1003,6 +1040,8 @@ func TestVersionRouteProbe(t *testing.T) {
 	}{
 		{200, true, 1},
 		{404, false, 1},
+		{408, false, 2},
+		{429, false, 2},
 		{503, false, 2},
 	} {
 		t.Run(fmt.Sprint(tt.status), func(t *testing.T) {
@@ -1080,7 +1119,7 @@ func TestFetchPackageTarballBackupPath(t *testing.T) {
 		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(429) }))
 		reg := &NpmRegistry{NpmRegistryConfig: NpmRegistryConfig{Registry: primary.URL + "/npm/", BackupRegistry: backup.URL + "/mirror/"}}
 		if rateLimited {
-			reg.rateLimited.Store(1)
+			reg.hitRateLimit()
 		}
 		err := fetchPackageTarballContext(context.Background(), reg, t.TempDir(), "foo", primary.URL+"/npm/foo/-/foo-1.0.0.tgz?x=1")
 		primary.Close()

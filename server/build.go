@@ -1844,14 +1844,14 @@ REBUILD:
 				err = errors.New("storage(stat): " + err.Error())
 				return
 			}
-			sha := sha512.New384()
-			err = ctx.storage.PutContext(ctx.Context(), ctx.getSavePath(), storage.TeeReader(finalJS, sha))
+			sha := sha512.Sum384(finalJS.Bytes())
+			err = ctx.storage.PutContext(ctx.Context(), ctx.getSavePath(), finalJS)
 			if err != nil {
 				ctx.logger.Errorf("storage.put(%s): %v", ctx.getSavePath(), err)
 				err = errors.New("storage(put): " + err.Error())
 				return
 			}
-			meta.Integrity = "sha384-" + base64.StdEncoding.EncodeToString(sha.Sum(nil))
+			meta.Integrity = "sha384-" + base64.StdEncoding.EncodeToString(sha[:])
 		}
 	}
 

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -161,6 +162,25 @@ func TestResolveBuildArgsDependencyOverrides(t *testing.T) {
 		if !maps.Equal(args.Deps, want) {
 			t.Errorf("installed=%v: deps = %v, want %v", installed, args.Deps, want)
 		}
+	}
+}
+
+func TestResolveBuildArgsReadsRootOnce(t *testing.T) {
+	oldConfig, transport := config, http.DefaultTransport
+	config = &Config{WorkDir: t.TempDir()}
+	t.Cleanup(func() { config, http.DefaultTransport = oldConfig, transport })
+	rc := &NpmRC{globalRegistry: &NpmRegistry{NpmRegistryConfig: NpmRegistryConfig{Registry: npmRegistry}}}
+	var calls atomic.Int32
+	http.DefaultTransport = ghTestTransport(func(r *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"name":"walk-root","version":"1.0.0"}`))}, nil
+	})
+	args := BuildArgs{Deps: map[string]string{"unrelated": "1.0.0"}}
+	if err := resolveBuildArgs(context.Background(), rc, t.TempDir(), &args, EsmPath{PkgName: "walk-root", PkgVersion: "1.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 1 || len(args.Deps) != 0 {
+		t.Fatalf("registry calls = %d, deps = %v", calls.Load(), args.Deps)
 	}
 }
 

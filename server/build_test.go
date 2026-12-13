@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/sha1"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -140,6 +141,15 @@ func TestBuildModuleConditionalExportSplitting(t *testing.T) {
 			meta, _, err := ctx.buildModule(false)
 			if err != nil {
 				t.Fatal(err)
+			}
+			f, _, err := fs.Get(ctx.getSavePath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			hash := sha512.New384()
+			if _, err := io.Copy(hash, f); err != nil || meta.Integrity != "sha384-"+base64.StdEncoding.EncodeToString(hash.Sum(nil)) {
+				t.Fatalf("integrity does not match stored JS: %v", err)
 			}
 			var wantImports []string
 			if tt.split {

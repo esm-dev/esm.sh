@@ -177,7 +177,7 @@ func TestBuildQueueWaitCancellation(t *testing.T) {
 }
 
 func TestBuildQueueFailure(t *testing.T) {
-	for _, failure := range []string{"error", "panic", "timeout"} {
+	for _, failure := range []string{"error", "panic", "timeout", "dependency"} {
 		t.Run(failure, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				useNegativeCache(t)
@@ -194,6 +194,8 @@ func TestBuildQueueFailure(t *testing.T) {
 					switch failure {
 					case "panic":
 						panic("failed")
+					case "dependency":
+						return nil, fmt.Errorf("registry: %w", context.DeadlineExceeded)
 					case "timeout":
 						return nil, build.Context().Err()
 					default:
@@ -202,6 +204,8 @@ func TestBuildQueueFailure(t *testing.T) {
 				}})
 				if failure == "panic" {
 					want = "build panic: failed"
+				} else if failure == "dependency" {
+					want = "registry: context deadline exceeded"
 				} else if failure == "timeout" {
 					want = "build timeout after 1 seconds"
 				}
@@ -479,11 +483,17 @@ func TestBuildQueueRelease(t *testing.T) {
 			go q.Build(context.Background(), build)
 			synctest.Wait()
 		}
+		if q.tasks[waiting.Path()].state != taskReleased || q.tasks[running.Path()].state != taskRunning || q.tasks[pending.Path()].state != taskPending {
+			t.Fatal("unexpected state while waiting for a dependency")
+		}
 		if len(events) != 1 {
 			t.Fatalf("got %d started builds, want the released slot to run one build", len(events))
 		}
 		close(wake)
 		synctest.Wait()
+		if q.tasks[waiting.Path()].state != taskResuming || q.resumes.Len() != 1 {
+			t.Fatal("expected exactly one request to resume")
+		}
 		close(finish)
 		synctest.Wait()
 		for _, want := range []string{"running", "waiting", "pending"} {
@@ -576,6 +586,9 @@ func TestBuildQueueParallelRelease(t *testing.T) {
 		synctest.Wait()
 		close(wake)
 		synctest.Wait()
+		if q.tasks[waiting.Path()].state != taskResuming || q.resumes.Len() != 1 {
+			t.Fatal("expected exactly one request to resume")
+		}
 		close(finish)
 		if err := <-done; err != nil {
 			t.Fatal(err)
