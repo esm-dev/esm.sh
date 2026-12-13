@@ -1,8 +1,8 @@
-import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert";
+import { assert, assertEquals } from "jsr:@std/assert";
 
 Deno.test("routing", async () => {
   {
-    const {mount}= await import("http://localhost:8080/pkg.pr.new/sveltejs/svelte@main");
+    const { mount } = await import("http://localhost:8080/pkg.pr.new/sveltejs/svelte@main");
     assertEquals(typeof mount, "function");
   }
   {

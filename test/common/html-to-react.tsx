@@ -1,6 +1,6 @@
 import { assert } from "jsr:@std/assert";
 
-import React from "http://localhost:8080/react@18.2.0";
+import * as React from "http://localhost:8080/react@18.2.0";
 import { renderToString } from "http://localhost:8080/react-dom@18.2.0/server";
 import { Parser } from "http://localhost:8080/html-to-react@1.5.0?deps=react@18.2.0";
 

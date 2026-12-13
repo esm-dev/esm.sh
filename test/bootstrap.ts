@@ -1,153 +1,124 @@
 #!/usr/bin/env -S deno run --allow-run --allow-read --allow-write --allow-net
 
-async function startServer(onStart: () => Promise<void>) {
-  const { code, success } = await run("go", "build", "-tags", "debug", "-o", "esmd", "server/esmd/main.go");
-  if (!success) {
-    Deno.exit(code);
-  }
-  let configJson = {};
+async function stat(path: string) {
   try {
-    configJson = JSON.parse(await Deno.readTextFile("config.json"));
-  } catch {
-    // ignore
-  }
-  await Deno.writeTextFile(
-    "config.json",
-    JSON.stringify(
-      {
-        "port": 8080,
-        "workDir": ".esmd",
-        ...configJson,
-      },
-      undefined,
-      2,
-    ),
-  );
-  const p = new Deno.Command("./esmd", {
-    stdout: Deno.args.includes("-q") ? "null" : "inherit",
-    stderr: "inherit",
-  }).spawn();
-  addEventListener("unload", () => {
-    console.log("%cClosing esm.sh server...", "color: grey");
-    p.kill("SIGINT");
-  });
-  await new Promise<void>((resolve, reject) => {
-    (async () => {
-      while (true) {
-        try {
-          await new Promise((resolve) => setTimeout(resolve, 100));
-          const status = await fetch("http://localhost:8080/status.json").then(res => res.json());
-          if (status.version) {
-            console.log("esm.sh server started.");
-            onStart();
-            resolve();
-            break;
-          }
-        } catch {
-          // continue
-        }
-      }
-    })();
-    setTimeout(() => reject(new Error("Timeout")), 15000);
-  });
-  await p.status;
-}
-
-async function runTest(name: string, retry?: boolean): Promise<number> {
-  const execBegin = Date.now();
-  const args = [
-    "test",
-    "-A",
-    "--unstable-fs",
-    "--check",
-    "--no-lock",
-    "--reload=http://localhost:8080",
-    "--location=http://0.0.0.0/",
-    "-q",
-  ].filter(Boolean);
-  const dir = `test/${name}/`;
-  if (await exists(dir + "deno.json")) {
-    args.push("--config", dir + "deno.json");
-  }
-  args.push(dir);
-  console.log(`\n[test ${name}]`);
-  const { code, success } = await run(Deno.execPath(), ...args);
-  if (!success) {
-    if (!retry) {
-      console.log("something wrong, retry...");
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      return await runTest(name, true);
-    } else {
-      Deno.exit(code);
-    }
-  }
-  return Date.now() - execBegin;
-}
-
-function run(name: string, ...args: string[]) {
-  const p = new Deno.Command(name, {
-    args,
-    stdout: "inherit",
-    stderr: "inherit",
-  }).spawn();
-  return p.status;
-}
-
-async function exists(path: string): Promise<boolean> {
-  try {
-    await Deno.lstat(path);
-    return true;
+    return await Deno.stat(path);
   } catch (err) {
-    if (err instanceof Deno.errors.NotFound) {
-      return false;
-    }
-    throw err;
+    if (!(err instanceof Deno.errors.NotFound)) throw err;
   }
 }
 
 if (import.meta.main) {
-  Deno.chdir(new URL("../", import.meta.url).pathname);
+  Deno.chdir(new URL("../", import.meta.url));
   const tests = Deno.args.filter((arg) => !arg.startsWith("-"));
-  for (const testDir of tests) {
-    if (!(await exists(`test/${testDir}`))) {
-      console.error(`Test directory "${testDir}" not found.`);
-      Deno.exit(1);
+  const selected = tests.length > 0;
+  if (selected) {
+    for (const name of tests) {
+      if (!(await stat(`test/${name}`))?.isDirectory) {
+        console.error(`Test directory "${name}" not found.`);
+        Deno.exit(1);
+      }
     }
+  } else {
+    for await (const entry of Deno.readDir("./test")) {
+      if (
+        entry.isDirectory && !entry.name.startsWith("_") &&
+        !entry.name.startsWith(".")
+      ) {
+        tests.push(entry.name);
+      }
+    }
+    tests.sort();
   }
+
+  // Never reuse a running server or remove a developer's storage.
+  Deno.listen({ port: 8080 }).close();
+  const workDir = await Deno.makeTempDir({ prefix: "esm.sh-test-" });
+  const shutdown = new AbortController();
+  let server: Deno.ChildProcess | undefined;
   try {
-    console.log("Cleaning up...");
-    await Promise.all([
-      Deno.remove(".esmd/storage", { recursive: true }),
-      Deno.remove(".esmd/log", { recursive: true }),
-    ]);
-  } catch (_) {
-    // ignore
-  }
-  console.log("Starting esm.sh server...");
-  startServer(async () => {
-    let timeUsed = 0;
-    if (tests.length > 0) {
-      for (const testDir of tests) {
-        timeUsed += await runTest(testDir, true);
+    const binary = workDir + "/esmd";
+    const config = workDir + "/config.json";
+    const build = await new Deno.Command("go", {
+      args: ["build", "-tags", "debug", "-o", binary, "server/esmd/main.go"],
+    }).spawn().status;
+    if (!build.success) throw new Error(`Server build failed (${build.code})`);
+    await Deno.writeTextFile(
+      config,
+      JSON.stringify({
+        port: 8080,
+        workDir,
+        storage: { type: "fs", endpoint: workDir + "/storage" },
+      }),
+    );
+    server = new Deno.Command(binary, {
+      args: ["--config", config],
+      signal: shutdown.signal,
+      stdout: Deno.args.includes("-q") ? "null" : "inherit",
+    }).spawn();
+    const signal = AbortSignal.timeout(15000);
+    let stopped = false;
+    server.status.then(() => {
+      stopped = true;
+    });
+    while (true) {
+      if (stopped) throw new Error("Server exited before startup");
+      signal.throwIfAborted();
+      try {
+        const res = await fetch("http://localhost:8080/status.json", {
+          signal,
+        });
+        if ((await res.json()).version === "DEV") break;
+      } catch {
+        // The server may still be starting.
       }
-    } else {
-      const dirs: string[] = [];
-      for await (const entry of Deno.readDir("./test")) {
-        if (entry.isDirectory && !entry.name.startsWith("_") && !entry.name.startsWith(".")) {
-          dirs.push(entry.name);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+
+    const start = Date.now();
+    for (const name of tests) {
+      const dir = `test/${name}/`;
+      const args = [
+        "test",
+        "-A",
+        "--unstable-fs",
+        "--check",
+        "--no-lock",
+        "--reload=http://localhost:8080",
+        "--location=http://0.0.0.0/",
+        "-q",
+      ];
+      if (await stat(dir + "deno.json")) {
+        args.push("--config", dir + "deno.json");
+      }
+      args.push(dir);
+      for (let attempt = 0;; attempt++) {
+        console.log(`\n[test ${name}]`);
+        if (stopped) throw new Error("Server stopped during tests");
+        const result = await new Deno.Command(Deno.execPath(), {
+          args,
+          env: { ESM_TEST_DIR: workDir },
+        }).spawn().status;
+        if (result.success) break;
+        if (selected || attempt > 0) {
+          throw new Error(`Test failed: ${name} (${result.code})`);
         }
-      }
-      for (const dir of dirs.sort()) {
-        timeUsed += await runTest(dir);
+        console.log("Retrying...");
+        await new Promise((resolve) => setTimeout(resolve, 500));
       }
     }
-    timeUsed = Math.ceil(timeUsed / 1000);
+    const seconds = Math.ceil((Date.now() - start) / 1000);
     console.log("Heap usage:");
-    await run("go", "tool", "pprof", "-top", "http://localhost:8080/debug/pprof/heap");
+    await new Deno.Command("go", {
+      args: ["tool", "pprof", "-top", "http://localhost:8080/debug/pprof/heap"],
+      env: { PPROF_TMPDIR: workDir },
+    }).spawn().status;
     console.log(
-      `Done! Total time spent: %c${Math.floor(timeUsed / 60)}m${timeUsed % 60}s`,
-      "color: blue",
+      `Done! Total time spent: ${Math.floor(seconds / 60)}m${seconds % 60}s`,
     );
-    Deno.exit(0);
-  });
+  } finally {
+    shutdown.abort();
+    await server?.status;
+    await Deno.remove(workDir, { recursive: true });
+  }
 }
