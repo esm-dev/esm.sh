@@ -107,7 +107,7 @@ func (ctx *BuildContext) analyzeSplitting() {
 
 		partial := false
 		defer func() {
-			// [warning] a canceled or failed analysis is partial, caching it would duplicate shared modules
+			// a canceled or failed analysis is partial, caching it would duplicate shared modules
 			if partial || ctx.checkCanceled() != nil {
 				return
 			}
@@ -153,7 +153,7 @@ func (ctx *BuildContext) analyzeSplitting() {
 				// like an asset esbuild has no loader for
 				if err.Error() != "could not resolve build entry" {
 					ctx.logger.Warnf("build(%s): failed to analyze %s: %v", ctx.esmPath.String(), esmPath.String(), err)
-					// [warning] a partial analysis is not cached, so each build of the package would redo it,
+					// a partial analysis is not cached, so each build of the package would redo it,
 					// the export build fails with a code error too, so the analysis is still complete
 					if _, ok := err.(codeError); !ok {
 						partial = true

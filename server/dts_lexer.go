@@ -70,7 +70,7 @@ func parseDts(r io.Reader, w *bytes.Buffer, resolve func(specifier string, kind 
 		commentStart := 0
 		if !multiLineComment && bytes.HasPrefix(line, bytesCommentStart) {
 			multiLineComment = true
-			commentStart = 2 // [warning] `/*/` does not close the comment
+			commentStart = 2 // `/*/` does not close the comment
 		}
 		if multiLineComment {
 			endIndex := bytes.Index(line[commentStart:], bytesCommentEnd)
@@ -120,7 +120,7 @@ func parseDts(r io.Reader, w *bytes.Buffer, resolve func(specifier string, kind 
 				}
 				stmt, trimedLeftSpaces := trimSpace(rawStmt)
 				w.Write(trimedLeftSpaces)
-				// [warning] a block comment may lead a statement after `;`, skip it to see the `import` or `export`
+				// a block comment may lead a statement after `;`, skip it to see the `import` or `export`
 				for bytes.HasPrefix(stmt, bytesCommentStart) {
 					end := bytes.Index(stmt[2:], bytesCommentEnd)
 					if end < 0 {
@@ -131,7 +131,7 @@ func parseDts(r io.Reader, w *bytes.Buffer, resolve func(specifier string, kind 
 					w.Write(trimedLeftSpaces)
 				}
 				if len(stmt) > 0 {
-					// [warning] a specifier may follow a `from` that ends the previous line
+					// a specifier may follow a `from` that ends the previous line
 					afterFrom := false
 					if importOrExportDeclFound && (stmt[0] == '\'' || stmt[0] == '"') {
 						prev := bytes.TrimRight(w.Bytes(), " \t\n")
@@ -364,7 +364,7 @@ func splitJSStmt(data []byte, atEOF bool) (advance int, token []byte, err error)
 				if lineCommentScope {
 					continue
 				} else if commentScope {
-					// [warning] `/*/` does not close the comment
+					// `/*/` does not close the comment
 					if prev == '*' && i > commentStart+2 {
 						commentScope = false
 					}

@@ -47,7 +47,7 @@ func (e CompileError) Error() string { return e.Err.Error() }
 // esbuild runs on the request goroutine, limit the concurrent runs
 var transformSema = make(chan struct{}, runtime.NumCPU())
 
-// [warning] a pinned release must also pin the relative imports of plain JS and CSS, or it loads files from the latest release.
+// a pinned release must also pin the relative imports of plain JS and CSS, or it loads files from the latest release.
 func NeedsBuild(name string, source []byte, version int) bool {
 	switch ext := path.Ext(name); ext {
 	case ".js", ".mjs":
@@ -55,7 +55,7 @@ func NeedsBuild(name string, source []byte, version int) bool {
 			return false
 		}
 		ast, ok := js_parser.Parse(logger.NewDeferLog(logger.DeferLogNoVerboseOrDebug, nil), logger.Source{Contents: string(source)}, js_parser.OptionsFromConfig(&esbuild_config.Options{}))
-		// [warning] never convert a classic script, esbuild may add `export default` and break its globals.
+		// never convert a classic script, esbuild may add `export default` and break its globals.
 		// A script with only dynamic imports can be either kind, so it stays unchanged.
 		return ok && len(ast.ImportRecords) > 0 && (ext == ".mjs" || ast.ExportsKind == js_ast.ExportsESM)
 	case ".css":
@@ -97,7 +97,7 @@ func Build(ctx context.Context, name string, files map[string][]byte, version in
 	}
 	lang := ext[1:]
 	if lang == "js" || lang == "mjs" {
-		// [warning] plain JS may be a classic script: minifying or tree shaking may remove or rename its globals.
+		// plain JS may be a classic script: minifying or tree shaking may remove or rename its globals.
 		lang, options.Minify, options.KeepUnused = "js", false, true
 	}
 	if lang == "svelte" || lang == "vue" {

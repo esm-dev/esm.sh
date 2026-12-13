@@ -13,7 +13,7 @@ import (
 
 var ValidName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
-// [warning] GitHub logins may contain hyphens, so a site name must not; otherwise `alice` + `bob-blog` takes `alice-bob` + `blog`.
+// GitHub logins may contain hyphens, so a site name must not; otherwise `alice` + `bob-blog` takes `alice-bob` + `blog`.
 var ValidSiteName = regexp.MustCompile(`^[a-z0-9]+$`)
 var doubleNameID = regexp.MustCompile(`(?i)^<meta\s+name\s*=\s*["']appid["']\s+name\s*=\s*["']([^"']+)["']\s*/?>$`)
 
@@ -98,7 +98,7 @@ func ParseIndexHTML(source []byte) (index IndexHTML, err error) {
 	}
 }
 
-// [warning] preserve the original HTML bytes outside the app ID edits.
+// preserve the original HTML bytes outside the app ID edits.
 func (index IndexHTML) WithAppID(source []byte, id string) []byte {
 	attr := ` data-appid="` + id + `"`
 	if !index.hasHTML {

@@ -63,7 +63,7 @@ func parseCommandFlags(helpMessage string) (args []string, helpFlag bool) {
 	flag.CommandLine.Usage = func() { fmt.Fprint(flag.CommandLine.Output(), helpMessage) }
 	help := flag.Bool("help", false, "Print help message")
 	h := flag.Bool("h", false, "Print help message")
-	// [warning] the flag package stops at the first argument, parse again to accept flags after it
+	// the flag package stops at the first argument, parse again to accept flags after it
 	for rest := os.Args[2:]; ; {
 		flag.CommandLine.Parse(rest)
 		if flag.NArg() == 0 {
@@ -107,7 +107,7 @@ func replaceFile(root *os.Root, name string, data []byte, mode fs.FileMode) erro
 	defer root.Remove(tmp)
 	_, err = f.Write(data)
 	if err == nil {
-		// [warning] the create mode is masked by umask, set it again to keep the original mode.
+		// the create mode is masked by umask, set it again to keep the original mode.
 		err = f.Chmod(mode)
 	}
 	if closeErr := f.Close(); err == nil {
@@ -119,7 +119,7 @@ func replaceFile(root *os.Root, name string, data []byte, mode fs.FileMode) erro
 	return root.Rename(tmp, name)
 }
 
-// [warning] replace the symlink target, a rename on the link itself would turn it into a regular file.
+// replace the symlink target, a rename on the link itself would turn it into a regular file.
 func replaceFileAt(filename string, data []byte, mode fs.FileMode) error {
 	real, err := filepath.EvalSymlinks(filename)
 	if err != nil {

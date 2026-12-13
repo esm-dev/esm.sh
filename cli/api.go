@@ -49,7 +49,7 @@ func (api apiClient) post(command string, body io.Reader, contentType string, wa
 }
 
 func (api apiClient) request(method, command string, body io.Reader, contentType string, wantStatus int, result any) error {
-	// [warning] uploading a deploy archive may take minutes on a slow link, the server reads it for up to five.
+	// uploading a deploy archive may take minutes on a slow link, the server reads it for up to five.
 	timeout := 2 * time.Minute
 	if body != nil {
 		timeout = 10 * time.Minute

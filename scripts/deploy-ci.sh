@@ -18,7 +18,7 @@ if [ "$?" != "0" ]; then
 fi
 du -h esmd
 
-# [warning] the config may contain secrets and any characters, so it goes to the remote shell as base64
+# the config may contain secrets and any characters, so it goes to the remote shell as base64
 config64=$(printf '%s' "$SERVER_CONFIG" | base64 | tr -d '\n')
 
 echo "--- uploading server build..."

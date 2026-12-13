@@ -25,7 +25,7 @@ var (
 )
 
 // keyedMutex holds a reference counted read/write lock per key.
-// [warning] the count must change under the same lock as the map, otherwise two holders can get different mutexes for one key
+// the count must change under the same lock as the map, otherwise two holders can get different mutexes for one key
 type keyedMutex struct {
 	mu    sync.Mutex
 	locks map[string]*keyedLock

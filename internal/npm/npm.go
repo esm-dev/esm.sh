@@ -84,7 +84,7 @@ func resolveDependencyVersion(v string) (Package, error) {
 	}
 	if strings.HasPrefix(v, "npm:") {
 		pkgName, pkgVersion := splitPackageVersion(v[4:])
-		// [warning] the registry is picked by the raw name but the store path is cleaned,
+		// the registry is picked by the raw name but the store path is cleaned,
 		// so a name like "@private/../react" would install into another package's directory
 		if !ValidatePackageName(pkgName) {
 			return Package{}, errors.New("invalid npm dependency")
@@ -108,7 +108,7 @@ func resolveDependencyVersion(v string) (Package, error) {
 	}
 	if after, ok := strings.CutPrefix(v, "github:"); ok {
 		repo, fragment := utils.SplitByLastByte(after, '#')
-		// [warning] keep the escaped `semver:` prefix, the server resolves it against the repo tags
+		// keep the escaped `semver:` prefix, the server resolves it against the repo tags
 		return Package{
 			Github:  true,
 			Name:    repo,
@@ -310,7 +310,7 @@ func ResolveVersionByTime(metadata *PackageMetadata, targetTime time.Time) (stri
 		if err != nil || publishTime.After(targetTime) {
 			continue
 		}
-		// [warning] compare versions instead of publish times, a backport of an older major is published later
+		// compare versions instead of publish times, a backport of an older major is published later
 		if v, err := semver.NewVersion(version); err == nil && v.Prerelease() == "" && (latest == nil || v.GreaterThan(latest)) {
 			latest = v
 		}

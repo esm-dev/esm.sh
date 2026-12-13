@@ -40,7 +40,7 @@ func encodeBuildMeta(meta *BuildMeta) []byte {
 	if meta.ExportDefault {
 		buf.Write([]byte{'e', '\n'})
 	}
-	// [warning] values are line based, a value with "\n" (e.g. a crafted import specifier) would inject fields
+	// values are line based, a value with "\n" (e.g. a crafted import specifier) would inject fields
 	if meta.CSSEntry != "" && !strings.ContainsRune(meta.CSSEntry, '\n') {
 		buf.Write([]byte{'.', ':'})
 		buf.WriteString(meta.CSSEntry)

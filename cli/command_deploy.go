@@ -85,7 +85,7 @@ func deployCommand() error {
 		Warning string
 	}
 	if page.AppID == "" {
-		// [warning] run every local check before reserving an ID, each reservation uses the account quota.
+		// run every local check before reserving an ID, each reservation uses the account quota.
 		id := page.LegacyAppID
 		if size+int64(len(page.WithAppID(index, cmp.Or(id, strings.Repeat("x", 63))))-len(index)) > website.MaxSize {
 			return errors.New("website exceeds 50 MiB with appid")
@@ -110,7 +110,7 @@ func deployCommand() error {
 				return errors.New("server returned an invalid appid")
 			}
 		}
-		// [warning] preserve the issued ID locally before uploading so a failed deploy can be retried.
+		// preserve the issued ID locally before uploading so a failed deploy can be retried.
 		current, err := root.ReadFile("index.html")
 		if err != nil {
 			return err

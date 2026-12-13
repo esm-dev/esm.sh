@@ -95,7 +95,7 @@ func (q *BuildQueue) Build(ctx context.Context, build *BuildContext) (*BuildMeta
 
 	select {
 	case <-task.done:
-		// [warning] a timed out build may still run, its context is only safe to read after a success
+		// a timed out build may still run, its context is only safe to read after a success
 		if task.err == nil && build != task.ctx {
 			build.path = task.ctx.path
 			build.esmPath = task.ctx.esmPath
@@ -159,7 +159,7 @@ func (task *buildTask) acquire() {
 		return
 	default:
 	}
-	// [warning] parallel resolver callbacks of one build may wait at the same time, queue the task only once
+	// parallel resolver callbacks of one build may wait at the same time, queue the task only once
 	if task.slot {
 		q.lock.Unlock()
 		return
@@ -202,7 +202,7 @@ func (q *BuildQueue) run(task *buildTask) {
 	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), buildTaskKey{}, task), q.timeout)
 	defer cancel()
 	timeoutErr := fmt.Errorf("build timeout after %d seconds", q.timeout/time.Second)
-	// [warning] a build may block in a call that ignores ctx, the timeout must not wait for it to exit
+	// a build may block in a call that ignores ctx, the timeout must not wait for it to exit
 	key := "404-path:" + task.ctx.esmPath.PackageId() + "/build:" + task.path
 	stop := context.AfterFunc(ctx, func() {
 		negativeCache.put(key, timeoutErr.Error(), buildTimeoutTTL)

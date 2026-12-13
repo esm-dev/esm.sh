@@ -472,7 +472,7 @@ func (ctx *BuildContext) resolveEntry(esm EsmPath) (entry BuildEntry) {
 		var latestTS *semver.Version
 		for c := range typesVersions {
 			if strings.HasPrefix(c, ">") {
-				// [warning] compare as versions, ">=4.10" is lower than ">=4.9" as a string
+				// compare as versions, ">=4.10" is lower than ">=4.9" as a string
 				v, err := semver.NewVersion(strings.TrimSpace(strings.TrimLeft(c, ">=")))
 				if err != nil {
 					v = semver.New(0, 0, 0, "", "")
@@ -1151,7 +1151,7 @@ func (ctx *BuildContext) resolveDTS(entry BuildEntry) (string, error) {
 		for _, version := range versions {
 			p, err := ctx.npmrc.getPackageInfoContext(ctx.Context(), typesPkgName, version)
 			if err != nil {
-				// [warning] the result is cached with the build meta, so only a missing package may be skipped
+				// the result is cached with the build meta, so only a missing package may be skipped
 				if strings.HasSuffix(err.Error(), " not found") {
 					continue
 				}
@@ -1193,7 +1193,7 @@ func (ctx *BuildContext) resolveDTS(entry BuildEntry) (string, error) {
 }
 
 func (ctx *BuildContext) getImportPath(esm EsmPath, buildArgsPrefix string, externalAll bool) string {
-	// [warning] esm may be a dependency, so check its own directory, not the one of the building package
+	// esm may be a dependency, so check its own directory, not the one of the building package
 	if strings.HasSuffix(esm.SubPath, ".json") && existsFile(path.Join(ctx.wd, "node_modules", esm.PkgName, esm.SubPath)) {
 		return "/" + esm.PackageId() + "/" + esm.SubPath + "?module"
 	}
@@ -1213,7 +1213,7 @@ func (ctx *BuildContext) getImportPath(esm EsmPath, buildArgsPrefix string, exte
 		if esm.PkgName == "es5-ext" {
 			name = strings.ReplaceAll(name, "/#/", "/%23/")
 		}
-		// [warning] a name ending with a build flag suffix would be parsed as the flag, the router strips the ".js" mark
+		// a name ending with a build flag suffix would be parsed as the flag, the router strips the ".js" mark
 		if hasBuildFlagSuffix(name) {
 			name += ".js"
 		}

@@ -57,7 +57,7 @@ func TestBuildModuleCancellation(t *testing.T) {
 			requested := false
 			fetched := make(chan struct{})
 			closeFetched := sync.OnceFunc(func() { close(fetched) })
-			// [warning] the shared registry fetch outlives the canceled build, answer at once and
+			// the shared registry fetch outlives the canceled build, answer at once and
 			// wait for its packument request, or it reaches the transport of a later test
 			http.DefaultTransport = ghTestTransport(func(r *http.Request) (*http.Response, error) {
 				requested = true

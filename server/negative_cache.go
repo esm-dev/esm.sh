@@ -106,7 +106,7 @@ func (db *negativeCacheDB) delete(key string, prefix bool) (keys []string, err e
 }
 
 // negativeCacheKey keeps the head of a key, which purges match by prefix, and hashes the rest.
-// [warning] keys contain request paths, an unbounded key would let a request store any amount of data
+// keys contain request paths, an unbounded key would let a request store any amount of data
 func negativeCacheKey(key string) []byte {
 	const maxLen = 512
 	if len(key) <= maxLen {

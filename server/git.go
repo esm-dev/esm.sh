@@ -41,7 +41,7 @@ func listGhRepoRefsContext(ctx context.Context, repo string) (refs []GitRef, err
 		}
 		cancelCtx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
-		// [warning] list only HEAD, branches and tags, the pull request refs of a popular repo take megabytes
+		// list only HEAD, branches and tags, the pull request refs of a popular repo take megabytes
 		cmd := exec.CommandContext(cancelCtx, "git", "ls-remote", repo, "HEAD", "refs/heads/*", "refs/tags/*")
 		// git asks for credentials on missing or private repos, never block on a prompt
 		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
@@ -50,7 +50,7 @@ func listGhRepoRefsContext(ctx context.Context, repo string) (refs []GitRef, err
 		err = cmd.Run()
 		if err != nil {
 			if errout.Len() > 0 {
-				// [warning] github asks an anonymous client to sign in for a missing or private repo,
+				// github asks an anonymous client to sign in for a missing or private repo,
 				// and the router matches the " not found" suffix
 				msg := strings.TrimSpace(errout.String())
 				if strings.Contains(msg, "terminal prompts disabled") {
@@ -73,7 +73,7 @@ func listGhRepoRefsContext(ctx context.Context, repo string) (refs []GitRef, err
 				return nil, "", err
 			}
 			sha, ref := utils.SplitByLastByte(string(bytes.TrimSpace(line)), '\t')
-			// [warning] an annotated tag points to a tag object, the peeled `^{}` line that follows it has the commit
+			// an annotated tag points to a tag object, the peeled `^{}` line that follows it has the commit
 			if tag, ok := strings.CutSuffix(ref, "^{}"); ok {
 				if n := len(refs); n > 0 && refs[n-1].Ref == tag {
 					refs[n-1].Sha = sha

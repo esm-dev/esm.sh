@@ -34,7 +34,7 @@ const (
 	npmRegistry     = "https://registry.npmjs.org/"
 	npmQueryTimeout = 30 * time.Second
 	jsrRegistry     = "https://npm.jsr.io/"
-	// [warning] the unpacked size does not bound the inodes taken by an archive of tiny files
+	// the unpacked size does not bound the inodes taken by an archive of tiny files
 	maxPackageEntries = 100000
 )
 
@@ -192,17 +192,17 @@ RETRY:
 	if useBackup {
 		regUrlStr = reg.BackupRegistry
 	}
-	// [warning] the probe result is kept per registry, so never use the version route of the backup registry
+	// the probe result is kept per registry, so never use the version route of the backup registry
 	useVersionRoute := isWellknownVersion && !useBackup && reg.isSupportVersionRoute(ctx, header)
 	if !useVersionRoute && unlock == nil {
-		// [warning] a packument can be huge, one fetch is shared by the range, tag and date lookups for a while
+		// a packument can be huge, one fetch is shared by the range, tag and date lookups for a while
 		var err error
 		unlock, err = cacheMutex.LockContext(ctx, "packument:"+packumentKey)
 		if err != nil {
 			return nil, nil, err
 		}
 		if metadata, ok := packumentCache.Get(packumentKey); ok {
-			// [warning] a cached packument may miss a version published just now, fetch it again
+			// a cached packument may miss a version published just now, fetch it again
 			if _, found := metadata.Versions[version]; found || !npm.IsExactVersion(version) {
 				return metadata, nil, nil
 			}
@@ -238,7 +238,7 @@ RETRY:
 	}
 	defer res.Body.Close()
 
-	// [warning] a lagging backup mirror may miss a new package, so its 404 is not a "not found"
+	// a lagging backup mirror may miss a new package, so its 404 is not a "not found"
 	if (res.StatusCode == 404 || res.StatusCode == 401 || res.StatusCode == 403) && !useBackup {
 		if res.StatusCode == 404 && !useVersionRoute {
 			negativeCache.put(missingKey, fmt.Sprintf("package '%s' not found", pkgName), packageNotFoundTTL)
@@ -257,7 +257,7 @@ RETRY:
 	}
 
 	if res.StatusCode != 200 {
-		// [warning] a lagging backup mirror is not the source of truth, its status must not drop a stale resolution
+		// a lagging backup mirror is not the source of truth, its status must not drop a stale resolution
 		if useBackup {
 			return nil, nil, fmt.Errorf("%s: %s", regUrl.Hostname(), res.Status)
 		}
@@ -268,7 +268,7 @@ RETRY:
 		var raw npm.PackageJSONRaw
 		err = json.NewDecoder(res.Body).Decode(&raw)
 		if err != nil {
-			// [warning] the router caches an error starting with "invalid" as a permanent 400
+			// the router caches an error starting with "invalid" as a permanent 400
 			return nil, nil, fmt.Errorf("%s: bad response: %w", regUrl.Hostname(), err)
 		}
 		return nil, &raw, nil
@@ -347,7 +347,7 @@ func (npmrc *NpmRC) getPackageInfoContext(ctx context.Context, pkgName string, v
 
 	version = npm.NormalizePackageVersion(version)
 
-	// [warning] don't cache the installed package.json: it has no `dist` field, and the store
+	// don't cache the installed package.json: it has no `dist` field, and the store
 	// may be purged before the cache expires, then the installer would fetch an empty tarball url
 	if npm.IsExactVersion(version) {
 		var raw npm.PackageJSONRaw
@@ -652,10 +652,10 @@ func (npmrc *NpmRC) installDependenciesContext(ctx context.Context, wd string, p
 	var firstErr error
 	links := map[string]link{}
 	walked := map[string]int{}
-	// [warning] a dependency tree can be huge, cap the parallel registry requests and downloads
+	// a dependency tree can be huge, cap the parallel registry requests and downloads
 	sema := make(chan struct{}, 16)
 	setErr := func(err error) {
-		// [warning] a registry timeout is a real error, ignore an error only after the install is canceled
+		// a registry timeout is a real error, ignore an error only after the install is canceled
 		if err == nil || ctx.Err() != nil {
 			return
 		}
@@ -723,7 +723,7 @@ func (npmrc *NpmRC) installDependenciesContext(ctx context.Context, wd string, p
 					setErr(err)
 					return
 				}
-				// [warning] the flat `node_modules/<name>` slot belongs to the shallowest dependency,
+				// the flat `node_modules/<name>` slot belongs to the shallowest dependency,
 				// and a package found at a shallower depth must be walked again
 				mu.Lock()
 				if l, ok := links[name]; !ok || depth < l.depth {
@@ -758,7 +758,7 @@ func (npmrc *NpmRC) installDependenciesContext(ctx context.Context, wd string, p
 			if fi.Mode()&os.ModeSymlink == 0 {
 				continue
 			}
-			// [warning] a direct dependency replaces the deeper one linked by a previous install,
+			// a direct dependency replaces the deeper one linked by a previous install,
 			// and a link to a removed (purged) store copy is always replaced
 			if l.depth > 0 {
 				if _, err := os.Stat(linkDir); err == nil {
@@ -905,7 +905,7 @@ func fetchPackageTarballContext(ctx context.Context, reg *NpmRegistry, installDi
 		return false
 	}
 
-	// [warning] keep the path below the registry root, registries may be mounted under different paths
+	// keep the path below the registry root, registries may be mounted under different paths
 	backupUrlStr := ""
 	if reg.BackupRegistry != "" && strings.HasPrefix(tarballUrlStr, reg.Registry) {
 		backupUrlStr = reg.BackupRegistry + tarballUrlStr[len(reg.Registry):]
@@ -926,7 +926,7 @@ func fetchPackageTarballContext(ctx context.Context, reg *NpmRegistry, installDi
 		}
 	}
 
-	// [warning] no client timeout: a large tarball streams for long, the transport bounds the header and ctx the body
+	// no client timeout: a large tarball streams for long, the transport bounds the header and ctx the body
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	fetchClient := newFetchClient("esmd/"+VERSION, 0)
@@ -957,7 +957,7 @@ RETRY:
 	}
 	defer res.Body.Close()
 
-	// [warning] a lagging backup mirror may miss a new tarball, so its 404 is not a "not found"
+	// a lagging backup mirror may miss a new tarball, so its 404 is not a "not found"
 	if (res.StatusCode == 404 || res.StatusCode == 401) && !useBackup {
 		err = fmt.Errorf("tarball of package '%s' not found", pkgName)
 		return

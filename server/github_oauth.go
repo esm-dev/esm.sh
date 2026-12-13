@@ -184,7 +184,7 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, sessionID string, 
 				writeStatus(w, http.StatusForbidden, "Open the login link from your terminal.")
 				return
 			}
-			// [warning] the code binds this browser to the terminal that ran `esm.sh login`, so a shared link cannot steal a token.
+			// the code binds this browser to the terminal that ran `esm.sh login`, so a shared link cannot steal a token.
 			if !query.Has("user_code") {
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				io.WriteString(w, `<!DOCTYPE html><title>esm.sh login</title><form><p>Enter the code shown by <code>esm.sh login</code> in your terminal.</p><p><strong>Never enter a code that someone else sent you.</strong></p><input name="user_code" placeholder="XXXX-XXXX" autocomplete="off" autofocus required> <button>Continue</button></form>`)
@@ -242,7 +242,7 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, sessionID string, 
 		writeStatus(w, http.StatusBadRequest, "GitHub sign-in was not completed")
 		return
 	}
-	// [warning] do not hold attempt.mu here: the CLI polls with it, and a failed exchange must leave the login open for a retry.
+	// do not hold attempt.mu here: the CLI polls with it, and a failed exchange must leave the login open for a retry.
 	session, err := githubUserSession(query.Get("code"), redirectURI)
 	if err != nil {
 		logger.Errorf("GitHub login: %v", err)
