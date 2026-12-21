@@ -78,15 +78,10 @@ func deployCommand() error {
 	if err != nil {
 		return err
 	}
-	var out struct {
-		AppID   string
-		Version int
-		URL     string
-		Warning string
-	}
-	if page.AppID == "" {
+	id := page.AppID
+	if id == "" {
 		// run every local check before reserving an ID, each reservation uses the account quota.
-		id := page.LegacyAppID
+		id = page.LegacyAppID
 		if size+int64(len(page.WithAppID(index, cmp.Or(id, strings.Repeat("x", 63))))-len(index)) > website.MaxSize {
 			return errors.New("website exceeds 50 MiB with appid")
 		}
@@ -102,10 +97,11 @@ func deployCommand() error {
 		f.Close()
 		root.Remove(probe)
 		if id == "" {
-			if err := api.post(endpoint, nil, "", http.StatusCreated, &out); err != nil {
+			var reservation struct{ AppID string }
+			if err := api.post(endpoint, nil, "", http.StatusCreated, &reservation); err != nil {
 				return err
 			}
-			id = out.AppID
+			id = reservation.AppID
 			if !website.ValidID(id) {
 				return errors.New("server returned an invalid appid")
 			}
@@ -129,8 +125,17 @@ func deployCommand() error {
 		return err
 	}
 	uploadSize := archive.Len()
+	var out struct {
+		AppID   string
+		Version int
+		URL     string
+		Warning string
+	}
 	if err := api.post(endpoint, archive, "application/gzip", http.StatusCreated, &out); err != nil {
 		return err
+	}
+	if out.AppID != id || out.Version < 1 || out.URL == "" {
+		return errors.New("invalid deployment response, check the website before retrying")
 	}
 	if out.Warning != "" {
 		fmt.Fprintln(os.Stderr, out.Warning)

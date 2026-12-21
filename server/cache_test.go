@@ -5,49 +5,41 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	lru "github.com/hashicorp/golang-lru/v2"
 )
 
-func getCacheSize() int {
-	size := 0
-	cacheStore.Range(func(key, value any) bool {
-		if item, ok := value.(*cacheItem); ok && item.exp >= 0 {
-			size++
-		}
-		return true
-	})
-	return size
-}
-
 func TestCache(t *testing.T) {
-	for i := range 100 {
-		withCache(fmt.Sprintf("^0.0.%d", i), 10*time.Millisecond, func() ([]byte, string, error) {
-			return []byte{byte(i)}, fmt.Sprintf("0.0.%d", i), nil
-		})
-	}
-
-	size := getCacheSize()
-	if size != 200 {
-		t.Fatalf("expected 200 items in cache, got %d", size)
-	}
-
-	gc(time.Now())
-	size = getCacheSize()
-	if size != 200 {
-		t.Fatalf("expected 200 items in cache, got %d", size)
-	}
-
-	time.Sleep(100 * time.Millisecond)
-	gc(time.Now())
-	size = getCacheSize()
-	if size != 0 {
-		t.Fatalf("expected 0 items in cache, got %d", size)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		key := t.Name()
+		defer deleteCacheItem(key)
+		calls := 0
+		fetch := func() (int, error) {
+			calls++
+			return calls, nil
+		}
+		for _, want := range []int{1, 1, 2} {
+			got, err := withCache(key, time.Second, fetch)
+			if err != nil || got != want {
+				t.Fatalf("got %d, %v, want %d", got, err, want)
+			}
+			time.Sleep(600 * time.Millisecond)
+		}
+		if got, _ := withCache(key, 0, fetch); got != 3 {
+			t.Fatal("zero TTL did not bypass the cache")
+		}
+		gc(time.Now().Add(time.Second))
+		if _, ok := cacheStore.Load(key); ok {
+			t.Fatal("expired item retained")
+		}
+	})
 }
 
 func TestLRUCache(t *testing.T) {
+	previous := cacheLRU
+	t.Cleanup(func() { cacheLRU = previous })
 	cacheLRU, _ = lru.New[string, any](1000)
 
 	for i := range 2000 {

@@ -1,5 +1,6 @@
 {
   "name": "esm.sh",
+  "type": "module",
   "version": "*",
   "description": "A CLI tool for managing `importmap` script in index.html",
   "repository": {
@@ -12,7 +13,7 @@
     "install.mjs"
   ],
   "bin": {
-    "esm.sh": "bin/esm.sh"
+    "esm.sh": "bin/esm.mjs"
   },
   "scripts": {
     "postinstall": "node install.mjs"

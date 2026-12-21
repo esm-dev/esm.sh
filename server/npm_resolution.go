@@ -35,9 +35,17 @@ func npmResolutionEpoch(pkg string) *atomic.Uint64 {
 	return &npmResolutionEpochs[maphash.String(npmResolutionSeed, pkg)%uint64(len(npmResolutionEpochs))]
 }
 
-// hold it while checking the epoch and filling the caches, a purge must not interleave
-func lockNpmResolution(pkg string) func() {
-	return cacheMutex.Lock("npm-resolution:" + pkg)
+// Misses can share a database batch. Purges must exclude all cache writes.
+func lockNpmResolution(pkg string, exclusive bool) func() {
+	return cacheMutex.lock("npm-resolution:"+pkg, exclusive)
+}
+
+func cacheRegistryMiss(pkg string, epoch uint64, key, message string) {
+	unlock := lockNpmResolution(pkg, false)
+	defer unlock()
+	if npmResolutionEpoch(pkg).Load() == epoch {
+		negativeCache.put(key, message, packageNotFoundTTL)
+	}
 }
 
 func (rc *NpmRC) resolutionPrefix(pkg string) string {
@@ -125,7 +133,7 @@ func (rc *NpmRC) cachedResolution(ctx context.Context, pkg, query, key string, f
 
 func (rc *NpmRC) refreshResolution(ctx context.Context, pkg, key, lruKey string, ttl time.Duration, epoch uint64, fetch func(context.Context) (*npm.PackageJSONRaw, error)) (*npm.PackageJSON, error) {
 	raw, err := fetch(ctx)
-	unlock := lockNpmResolution(pkg)
+	unlock := lockNpmResolution(pkg, true)
 	defer unlock()
 	if epoch != npmResolutionEpoch(pkg).Load() {
 		if err != nil {
@@ -150,11 +158,15 @@ func (rc *NpmRC) refreshResolution(ctx context.Context, pkg, key, lruKey string,
 	return item.info, nil
 }
 
-func (rc *NpmRC) purgeResolutions(pkg string) {
-	prefix := rc.resolutionPrefix(pkg)
-	unlock := lockNpmResolution(pkg)
+func (rc *NpmRC) purgeResolutions(esm EsmPath) {
+	pkg := esm.PkgName
+	unlock := lockNpmResolution(pkg, true)
 	defer unlock()
 	npmResolutionEpoch(pkg).Add(1)
+	if esm.GhPrefix || esm.PrPrefix {
+		return
+	}
+	prefix := rc.resolutionPrefix(pkg)
 	packumentCache.Remove(rc.packumentKey(pkg))
 	for _, key := range npmResolutions.Keys() {
 		if strings.HasPrefix(key, prefix) {

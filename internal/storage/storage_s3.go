@@ -209,31 +209,19 @@ func (s3 *s3Storage) StatContext(ctx context.Context, name string) (stat Stat, e
 		err = errors.New("unexpected status code: " + resp.Status)
 		return
 	}
-	contentLengthHeader := resp.Header.Get("Content-Length")
-	if contentLengthHeader == "" {
-		err = errors.New("missing content size header")
-		return
+	return parseObjectMeta(resp.Header)
+}
+
+func parseObjectMeta(header http.Header) (Stat, error) {
+	size, err := strconv.ParseInt(header.Get("Content-Length"), 10, 64)
+	if err != nil || size < 0 {
+		return nil, errors.New("invalid content size header")
 	}
-	size, err := strconv.ParseInt(contentLengthHeader, 10, 64)
+	modified, err := http.ParseTime(header.Get("Last-Modified"))
 	if err != nil {
-		err = errors.New("invalid content size header")
-		return
+		return nil, errors.New("invalid last modified header")
 	}
-	lastModifiedHeader := resp.Header.Get("Last-Modified")
-	if lastModifiedHeader == "" {
-		err = errors.New("missing last modified header")
-		return
-	}
-	lastModified, err := time.Parse(time.RFC1123, lastModifiedHeader)
-	if err != nil {
-		err = errors.New("invalid last modified header")
-		return
-	}
-	stat = &s3ObjectMeta{
-		contentLength: size,
-		lastModified:  lastModified,
-	}
-	return
+	return &s3ObjectMeta{contentLength: size, lastModified: modified}, nil
 }
 
 func (s3 *s3Storage) Get(name string) (content io.ReadCloser, stat Stat, err error) {
@@ -286,29 +274,9 @@ func (s3 *s3Storage) GetContext(ctx context.Context, name string) (content io.Re
 	if resp.StatusCode >= 400 {
 		return nil, nil, parseS3Error(resp)
 	}
-	contentLengthHeader := resp.Header.Get("Content-Length")
-	if contentLengthHeader == "" {
-		err = errors.New("missing content size header")
-		return
-	}
-	size, err := strconv.ParseInt(contentLengthHeader, 10, 64)
+	stat, err = parseObjectMeta(resp.Header)
 	if err != nil {
-		err = errors.New("invalid content size header")
-		return
-	}
-	lastModifiedHeader := resp.Header.Get("Last-Modified")
-	if lastModifiedHeader == "" {
-		err = errors.New("missing last modified header")
-		return
-	}
-	lastModified, err := time.Parse(time.RFC1123, lastModifiedHeader)
-	if err != nil {
-		err = errors.New("invalid last modified header")
-		return
-	}
-	stat = &s3ObjectMeta{
-		contentLength: size,
-		lastModified:  lastModified,
+		return nil, nil, err
 	}
 	if s3.shouldUseMetaCache(name) {
 		var data []byte
@@ -316,7 +284,7 @@ func (s3 *s3Storage) GetContext(ctx context.Context, name string) (content io.Re
 			return nil, nil, err
 		}
 		resp.Body.Close()
-		s3.putMetaCache(name, data, lastModified, epoch)
+		s3.putMetaCache(name, data, stat.ModTime(), epoch)
 		content = io.NopCloser(bytes.NewReader(data))
 	} else if s3.shouldUseFSCache(name) {
 		pr, pw := io.Pipe()
@@ -379,39 +347,24 @@ func (s3 *s3Storage) PutContext(ctx context.Context, name string, content io.Rea
 		return errors.New("name is required")
 	}
 	var contentLength int64
-	if buf, ok := content.(*bytes.Buffer); ok {
-		contentLength = int64(buf.Len())
-	} else if seeker, ok := content.(io.Seeker); ok {
-		var size int64
-		size, err = seeker.Seek(0, io.SeekEnd)
+	switch reader := content.(type) {
+	case interface{ Len() int }:
+		contentLength = int64(reader.Len())
+	case io.Seeker:
+		offset, err := reader.Seek(0, io.SeekCurrent)
 		if err != nil {
-			return
+			return err
 		}
-		_, err = seeker.Seek(0, io.SeekStart)
+		size, err := reader.Seek(0, io.SeekEnd)
 		if err != nil {
-			return
+			return err
 		}
-		contentLength = size
-	} else if reader, ok := content.(*teeReader); ok {
-		if buf, ok := reader.r.(*bytes.Buffer); ok {
-			contentLength = int64(buf.Len())
-		} else if seeker, ok := reader.r.(io.Seeker); ok {
-			var size int64
-			size, err = seeker.Seek(0, io.SeekEnd)
-			if err != nil {
-				return
-			}
-			_, err = seeker.Seek(0, io.SeekStart)
-			if err != nil {
-				return
-			}
-			contentLength = size
-		} else {
-			return errors.New("missing content length")
+		if _, err = reader.Seek(offset, io.SeekStart); err != nil {
+			return err
 		}
-	} else {
-		err = errors.New("missing content length")
-		return
+		contentLength = max(0, size-offset)
+	default:
+		return errors.New("missing content length")
 	}
 	epoch := s3.cacheEpoch.Load()
 	var metaData []byte
@@ -818,23 +771,4 @@ func parseS3Error(resp *http.Response) error {
 		return ErrNotFound
 	}
 	return s3Error
-}
-
-func TeeReader(r io.Reader, w io.Writer) io.Reader {
-	return &teeReader{r, w}
-}
-
-type teeReader struct {
-	r io.Reader
-	w io.Writer
-}
-
-func (t *teeReader) Read(p []byte) (n int, err error) {
-	n, err = t.r.Read(p)
-	if n > 0 {
-		if n, err := t.w.Write(p[:n]); err != nil {
-			return n, err
-		}
-	}
-	return
 }

@@ -14,7 +14,7 @@ You will need [Golang](https://golang.org/)(1.26+) and [Deno](https://deno.land)
 6. Make a [pull request](https://github.com/esm-dev/esm.sh/pulls).
 7. Merge to main branch by our maintainers.
 
-## Configration
+## Configuration
 
 Create a `config.json` file in the project root directory following the example below:
 
@@ -28,7 +28,7 @@ Create a `config.json` file in the project root directory following the example 
 }
 ```
 
-More server options please check [config.exmaple.jsonc](./config.example.jsonc).
+More server options please check [config.example.jsonc](./config.example.jsonc).
 
 ## Running the Server in Debug Mode
 
@@ -40,7 +40,7 @@ Then you can import `React` from "http://localhost:8080/react"
 
 ## Running Server Integration Tests
 
-We use [Deno](https://deno.land) to run all the integration testing cases. Make sure you have Deno installed on your computer.
+The [Deno](https://deno.land) tests start an isolated server on port 8080 with temporary storage. Stop any server on that port first. Tests ignore config.json. Set NPM_REGISTRY to use a different registry.
 
 ```bash
 # Run all tests

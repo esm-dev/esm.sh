@@ -24,6 +24,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 	site := filepath.Join(dir, "myapp")
 	var version, reservations, polls atomic.Int32
 	var uploadSize atomic.Int64
+	var incomplete atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/auth/cli" {
 			if r.Method != http.MethodPost {
@@ -90,6 +91,10 @@ func TestLoginDeployAndPurge(t *testing.T) {
 				t.Error("missing appid", err)
 			}
 			w.WriteHeader(201)
+			if incomplete.Load() {
+				io.WriteString(w, `{"version":3,"url":"https://test-user-docsv2.example/"}`)
+				return
+			}
 			json.NewEncoder(w).Encode(map[string]any{"appId": page.AppID, "version": version.Add(1), "url": "https://test-user-docsv2.example/"})
 		default:
 			t.Error("unexpected request", r.URL)
@@ -165,6 +170,12 @@ func TestLoginDeployAndPurge(t *testing.T) {
 	}
 	if data, err := os.ReadFile(index); err != nil || string(data) != source || version.Load() != 2 {
 		t.Fatal("a failed reservation changed the new site or published a version", err)
+	}
+	incomplete.Store(true)
+	retry := exec.Command(os.Args[0], "-test.run=^TestCommandExitStatus$", "--", "deploy", "--name=docsv2", site)
+	retry.Env = deploy.Env
+	if output, err := retry.CombinedOutput(); err == nil || !bytes.Contains(output, []byte("invalid deployment response")) {
+		t.Fatalf("expected an incomplete deployment response to fail, got %s (%v)", output, err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".esm.sh", "config"), []byte("cdn = http://cdn.example\n"), 0600); err != nil {
 		t.Fatal(err)

@@ -25,6 +25,42 @@ Deno.test("builtin scripts", async (t) => {
   });
 });
 
+Deno.test("tsx keeps the source hash and compiled code together", async () => {
+  const url = "http://localhost:8080/tsx";
+  const source = (await fetch(url).then((res) => res.text())).replaceAll("import.meta.url", JSON.stringify(url));
+  const cache = new Map<string, string>();
+  let requests = 0;
+  let full = false;
+  const run = (code: string) =>
+    new Promise<{ textContent: string }>((resolve) => {
+      runInNewContext(source, {
+        document: {
+          querySelectorAll: () => [{ type: "text/tsx", textContent: code, replaceWith: resolve }],
+          createElement: () => ({}),
+        },
+        location: { hostname: "example.com" },
+        localStorage: {
+          getItem: (key: string) => cache.get(key),
+          setItem(key: string, value: string) {
+            if (full) throw new Error("quota exceeded");
+            cache.set(key, value);
+          },
+        },
+        crypto, TextEncoder, TextDecoder, URL,
+        fetch() {
+          requests++;
+          return Promise.resolve(new Response(code));
+        },
+      });
+    });
+  assertEquals((await run("first()")).textContent, "first()");
+  assertEquals(cache.size, 1);
+  full = true;
+  assertEquals((await run("second()")).textContent, "second()");
+  assertEquals((await run("first()")).textContent, "first()");
+  assertEquals(requests, 2);
+});
+
 Deno.test("tsx transforms scripts when localStorage access is denied", async () => {
   const url = "http://localhost:8080/tsx";
   const source = await fetch(url).then((res) => res.text());

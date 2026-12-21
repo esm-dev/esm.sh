@@ -310,7 +310,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			if DEBUG {
 				cacheTtl = 0
 			}
-			indexHTML, err := withCache("index.html", time.Duration(cacheTtl)*time.Second, func() (indexHTML []byte, _ string, err error) {
+			indexHTML, err := withCache("index.html", time.Duration(cacheTtl)*time.Second, func() (indexHTML []byte, err error) {
 				readme, err := os.ReadFile("README.md")
 				if err != nil {
 					fetchClient := newFetchClient(r.UserAgent(), 15)
@@ -457,7 +457,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 				cacheTtl = 0
 			}
 			const filename = "embed/tsx.ts"
-			js, err := withCache(filename+"?"+target, time.Duration(cacheTtl)*time.Second, func() (js []byte, _ string, err error) {
+			js, err := withCache(filename+"?"+target, time.Duration(cacheTtl)*time.Second, func() (js []byte, err error) {
 				data, err := embedFS.ReadFile(filename)
 				if err != nil {
 					return
@@ -1533,7 +1533,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 				if r.Context().Err() != nil {
 					return
 				}
-				if errors.Is(err, context.DeadlineExceeded) {
+				if errors.Is(err, context.DeadlineExceeded) && waitCtx.Err() == context.DeadlineExceeded {
 					header.Set("Cache-Control", ccMustRevalidate)
 					writeStatus(w, http.StatusRequestTimeout, "timeout, the types are not built yet, please try refreshing the page.")
 					return
@@ -1659,7 +1659,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			if r.Context().Err() != nil {
 				return
 			}
-			if errors.Is(err, context.DeadlineExceeded) {
+			if errors.Is(err, context.DeadlineExceeded) && waitCtx.Err() == context.DeadlineExceeded {
 				header.Set("Cache-Control", ccMustRevalidate)
 				writeStatus(w, http.StatusRequestTimeout, "timeout, the module is not built yet, please try refreshing the page.")
 				return
