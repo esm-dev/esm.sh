@@ -210,26 +210,20 @@ func (q *BuildQueue) run(task *buildTask) {
 	timeoutErr := fmt.Errorf("build timeout after %d seconds", q.timeout/time.Second)
 	// a build may block in a call that ignores ctx, the timeout must not wait for it to exit
 	key := "404-path:" + task.ctx.esmPath.PackageId() + "/build:" + task.path
-	timeout := func() {
+	stop := context.AfterFunc(ctx, func() {
 		negativeCache.put(key, timeoutErr.Error(), buildTimeoutTTL)
 		q.finish(task, nil, timeoutErr)
-	}
-	stop := context.AfterFunc(ctx, timeout)
+	})
 	var meta *BuildMeta
 	var err error
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("build panic: %v", r)
 		}
-		if !stop() {
-			return
+		// A build that returns before the queue deadline is never a timeout, even if a dependency deadline failed it.
+		if stop() {
+			q.finish(task, meta, err)
 		}
-		// A shorter dependency deadline must not mark the whole build as timed out.
-		if ctx.Err() == context.DeadlineExceeded {
-			timeout()
-			return
-		}
-		q.finish(task, meta, err)
 	}()
 	meta, err = task.ctx.Build(ctx)
 }

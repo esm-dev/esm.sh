@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,6 +27,7 @@ for (const platform of ["darwin", "linux", "win32"]) {
       const result = spawnSync("node", ["--input-type=module", "-e", `
         import assert from "node:assert/strict";
         import childProcess from "node:child_process";
+        import { EventEmitter } from "node:events";
         import { existsSync, readFileSync, rmSync } from "node:fs";
         import { syncBuiltinESMExports } from "node:module";
         import { gzipSync } from "node:zlib";
@@ -51,11 +52,15 @@ for (const platform of ["darwin", "linux", "win32"]) {
         body = gzipSync("working");
         process.argv.push("esm.sh", "--version");
         let runs = 0;
-        childProcess.execFileSync = (path, args) => {
+        childProcess.spawn = (path, args) => {
           runs++;
           assert.equal(path, cached);
           assert.deepEqual(args, ["--version"]);
           assert.equal(readFileSync(path, "utf8"), "working");
+          const child = new EventEmitter();
+          child.pid = 1;
+          setImmediate(() => child.emit("exit", 0));
+          return child;
         };
         syncBuiltinESMExports();
         await import("./${pkg.bin["esm.sh"]}");
@@ -75,7 +80,7 @@ for (const platform of ["darwin", "linux", "win32"]) {
   }
 }
 
-test("postinstall uses the native package and preserves the command exit status", () => {
+test("postinstall uses the native package, preserves the exit status, and forwards signals", async () => {
   const cwd = fixture("native");
   const dir = join(cwd, "node_modules", "@esm.sh", `cli-${process.platform}-${process.arch}`, "bin");
   mkdirSync(dir, { recursive: true });
@@ -89,4 +94,10 @@ test("postinstall uses the native package and preserves the command exit status"
   // Yarn runs .mjs commands with Node even when the file is executable.
   expect(spawnSync(node, [command, ...args], { cwd }).status).toBe(23);
   if (!ext) expect(spawnSync(command, args, { cwd }).status).toBe(23);
+  if (ext) return;
+  const launcher = spawn(node, [command, "-e", "console.log(process.pid); setInterval(() => {}, 1000)"], { cwd });
+  const pid = Number(await new Promise((resolve) => launcher.stdout.once("data", resolve)));
+  launcher.kill("SIGTERM");
+  await new Promise((resolve) => launcher.once("exit", resolve));
+  expect(() => process.kill(pid, 0)).toThrow();
 });
