@@ -100,7 +100,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			// continue
 		case "POST":
 			switch pathname {
-			case "/auth/cli":
+			case "/_auth/cli":
 				cliLoginToken(w, r)
 				return
 
@@ -496,18 +496,13 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			writeBody(w, data)
 			return
 
-		case "/auth":
-			githubOAuthLogin(w, r, "", logger)
+		case "/_auth", "/_auth/verify":
+			githubOAuthLogin(w, r, pathname == "/_auth/verify", logger)
 			return
 
 		case "/purge":
 			header.Set("Allow", "POST")
 			writeStatus(w, http.StatusMethodNotAllowed, "use POST /purge")
-			return
-		}
-
-		if id, ok := strings.CutPrefix(pathname, "/auth/"); ok && id != "" && !strings.Contains(id, "/") {
-			githubOAuthLogin(w, r, id, logger)
 			return
 		}
 
