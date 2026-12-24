@@ -1,9 +1,10 @@
 import { assert } from "jsr:@std/assert";
 
-import React from "http://localhost:8080/react@17";
+import * as React from "http://localhost:8080/react@17";
 import { renderToString } from "http://localhost:8080/react-dom@17/server";
 
 Deno.test("react@17", () => {
+  assert("default" in React);
   const html = renderToString(
     <main>
       <h1>Hi :)</h1>

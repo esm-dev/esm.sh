@@ -38,7 +38,7 @@ Deno.test("legacy deprecated routes", async () => {
 Deno.test("legacy routes (cache hit)", async () => {
   // fake cache
   await writeTextFile(
-    ".esmd/storage/legacy/v135/react@19.0.0.meta",
+    "v135/react@19.0.0.meta",
     JSON.stringify({
       "esmId": "stable/react@19.0.0/es2022/react.mjs",
       "dts": "/v135/@types/react@latest/index.d.ts",
@@ -47,7 +47,7 @@ Deno.test("legacy routes (cache hit)", async () => {
     }),
   );
   await writeTextFile(
-    ".esmd/storage/legacy/react-dom@19.2.5.y35WJGFJWuY.meta",
+    "react-dom@19.2.5.y35WJGFJWuY.meta",
     JSON.stringify({
       "esmId": "v135/react-dom@19.2.5/X-ZS9yZWFjdA/es2022/react-dom.mjs",
       "dts": "/v135/@types/react-dom@~19.2/X-ZS9yZWFjdA/index.d.ts",
@@ -55,8 +55,8 @@ Deno.test("legacy routes (cache hit)", async () => {
         '/* esm.sh - react-dom@19.2.5 */\nexport * from "/v135/react-dom@19.2.5/X-ZS9yZWFjdA/es2022/react-dom.mjs";\nexport { default } from "/v135/react-dom@19.2.5/X-ZS9yZWFjdA/es2022/react-dom.mjs";\n',
     }),
   );
-  await writeTextFile(".esmd/storage/legacy/v135/react@19.2.5/es2022/react.js", "export const version = '19.2.5';");
-  await writeTextFile(".esmd/storage/legacy/v135/@types/react@19.2.5/index.d.ts", "export const version:string;");
+  await writeTextFile("v135/react@19.2.5/es2022/react.js", "export const version = '19.2.5';");
+  await writeTextFile("v135/@types/react@19.2.5/index.d.ts", "export const version:string;");
 
   {
     const res = await fetch("http://localhost:8080/v135/react@19.0.0", {
@@ -172,6 +172,9 @@ Deno.test("legacy routes (cache miss)", async () => {
 });
 
 async function writeTextFile(path: string, content: string) {
+  const dirRoot = Deno.env.get("ESM_TEST_DIR");
+  if (!dirRoot) throw new Error("Run make test/server dir=legacy-routes to use isolated storage");
+  path = dirRoot + "/storage/legacy/" + path;
   const dir = path.split("/").slice(0, -1).join("/");
   await Deno.mkdir(dir, { recursive: true });
   await Deno.writeTextFile(path, content);

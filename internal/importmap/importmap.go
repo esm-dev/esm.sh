@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 
@@ -225,21 +225,17 @@ func (im *ImportMap) Resolve(specifier string, referrer *url.URL) (string, bool)
 	}
 
 	if referrer != nil {
-		referrerURL := referrer.String()
-		var scopeKeys ScopeKeys
-		im.RangeScopes(func(scope string, _ *Imports) bool {
-			if referrerURL == scope || (strings.HasSuffix(scope, "/") && strings.HasPrefix(referrerURL, scope)) {
-				scopeKeys = append(scopeKeys, scope)
+		for scope := referrer.String(); ; {
+			if imports, ok := im.GetScopeImports(scope); ok {
+				if ret, ok := im.resolveWith(specifier, imports); ok {
+					return ret + query + hash, true
+				}
 			}
-			return true
-		})
-		sort.Sort(scopeKeys)
-		for _, scopeKey := range scopeKeys {
-			imports, _ := im.GetScopeImports(scopeKey)
-			ret, ok := im.resolveWith(specifier, imports)
-			if ok {
-				return ret + query + hash, true
+			i := strings.LastIndexByte(strings.TrimSuffix(scope, "/"), '/')
+			if i < 0 {
+				break
 			}
+			scope = scope[:i+1]
 		}
 	}
 
@@ -414,14 +410,7 @@ func (im *ImportMap) addImport(mark *sync.Map, imp ImportMeta, indirect bool, ta
 
 	if imp.HasExternalImports() {
 		peerImportsLen := len(imp.PeerImports)
-		importsLen := len(imp.Imports)
-		allImports := make([]string, len(imp.PeerImports)+len(imp.Imports))
-		if peerImportsLen > 0 {
-			copy(allImports, imp.PeerImports)
-		}
-		if importsLen > 0 {
-			copy(allImports[peerImportsLen:], imp.Imports)
-		}
+		allImports := slices.Concat(imp.PeerImports, imp.Imports)
 		results := make([]struct {
 			warnings []string
 			errors   []error
@@ -549,45 +538,37 @@ func (im *ImportMap) FormatJSON(indent int) string {
 		buf.WriteByte('\n')
 		formatMap(&buf, im.Imports, indent+2)
 		buf.Write(indentStr)
-		buf.WriteByte('}')
-	} else {
-		buf.WriteByte('}')
 	}
+	buf.WriteByte('}')
+	im.lock.RLock()
 	scopes := make([]string, 0, len(im.scopes))
-	if len(im.scopes) > 0 {
-		for key, imports := range im.scopes {
-			if imports.Len() > 0 {
-				scopes = append(scopes, key)
-			}
+	for key, imports := range im.scopes {
+		if imports.Len() > 0 {
+			scopes = append(scopes, key)
 		}
 	}
-	sort.Strings(scopes)
 	if len(scopes) > 0 {
+		slices.Sort(scopes)
 		buf.WriteString(",\n")
 		buf.Write(indentStr)
 		buf.WriteString("\"scopes\": {\n")
-		i := 0
-		for _, scope := range scopes {
-			imports, _ := im.GetScopeImports(scope)
-			if imports.Len() == 0 {
-				continue
-			}
+		for i, scope := range scopes {
 			buf.Write(indentStr)
 			buf.WriteString("  ")
 			formatString(&buf, scope)
 			buf.WriteString(": {\n")
-			formatMap(&buf, imports, indent+3)
+			formatMap(&buf, im.scopes[scope], indent+3)
 			buf.Write(indentStr)
 			buf.WriteString("  }")
-			if len(scopes) > 1 && i < len(scopes)-1 {
+			if i < len(scopes)-1 {
 				buf.WriteByte(',')
 			}
 			buf.WriteByte('\n')
-			i++
 		}
 		buf.Write(indentStr)
 		buf.WriteByte('}')
 	}
+	im.lock.RUnlock()
 	if im.integrity.Len() > 0 {
 		buf.WriteString(",\n")
 		buf.Write(indentStr)
@@ -604,7 +585,7 @@ func (im *ImportMap) FormatJSON(indent int) string {
 
 func formatMap(buf *strings.Builder, m *Imports, indent int) {
 	keys := m.Keys()
-	sort.Strings(keys)
+	slices.Sort(keys)
 	indentStr := bytes.Repeat([]byte{' ', ' '}, indent)
 	written := false
 	for _, key := range keys {

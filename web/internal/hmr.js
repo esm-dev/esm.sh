@@ -1,30 +1,15 @@
 const registry = new Map();
 const watchers = new Map();
-const keepAliveTimeout = 30_000;
 const reload = () => location.reload();
 
 /** @type { WebSocket | null } */
 let ws = null;
 
 /** connect to the dev server */
-function connect() {
+function connect(recovering = false) {
   const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/@hmr-ws`;
   const socket = new WebSocket(wsUrl);
-  const ping = (callback) => {
-    setTimeout(() => {
-      const ws = new WebSocket(wsUrl);
-      ws.addEventListener("open", callback);
-      ws.addEventListener("error", () => {
-        ping(callback);
-      });
-    }, 500);
-  };
-  const keepAlive = () => {
-    if (ws?.readyState === WebSocket.OPEN) {
-      ws.send("ping");
-      setTimeout(keepAlive, keepAliveTimeout);
-    }
-  };
+  let heartbeat;
   const colors = {
     modify: "#056CF0",
     create: "#20B44B",
@@ -32,21 +17,25 @@ function connect() {
   };
 
   socket.addEventListener("open", () => {
+    if (recovering) return reload();
     ws = socket;
     for (const id of watchers.keys()) {
       if (id !== "*") socket.send("watch:" + id);
     }
-    setTimeout(keepAlive, keepAliveTimeout);
+    heartbeat = setInterval(() => {
+      if (socket.readyState === WebSocket.OPEN) socket.send("ping");
+    }, 30_000);
     console.log("%c[HMR]", "color:#999", "listening for file changes...");
   });
 
   socket.addEventListener("close", () => {
-    if (ws !== null) {
+    clearInterval(heartbeat);
+    if (ws === socket) {
       ws = null;
       console.log("[HMR] closed.");
       connect();
     } else {
-      ping(() => location.reload());
+      setTimeout(() => connect(true), 500);
     }
   });
 

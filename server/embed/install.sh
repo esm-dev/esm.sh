@@ -1,107 +1,53 @@
 #!/bin/sh
-
 set -e
 
-if [ "$OS" = "Windows_NT" ]; then
-  echo "Windows is not supported"
-  exit 1
-fi
-
 case $(uname -sm) in
-  "Darwin arm64")
-    target="darwin-arm64"
-  ;;
-  "Darwin x86_64")
-    target="darwin-x64"
-  ;;
-  "Linux aarch64")
-    target="linux-arm64"
-  ;;
-  *)
-    target="linux-x64"
-  ;;
+  "Darwin arm64") target=darwin-arm64 ;;
+  "Darwin x86_64") target=darwin-x64 ;;
+  "Linux aarch64"|"Linux arm64") target=linux-arm64 ;;
+  "Linux x86_64") target=linux-x64 ;;
+  *) echo "Unsupported platform: $(uname -sm)" >&2; exit 1 ;;
 esac
 
-dl_url="https://github.com/esm-dev/esm.sh/releases/latest/download/cli-${target}.gz"
-bin_dir="$HOME/.esm.sh/bin"
-exe_path="$bin_dir/esm.sh"
+bin_dir="${HOME:?}/.esm.sh/bin"
+mkdir -p "$bin_dir"
+tmp=$(mktemp -d "$bin_dir/.install.XXXXXX")
+trap 'rm -f "$tmp/cli.gz" "$tmp/cli"; rmdir "$tmp"' EXIT
+curl --fail --location --progress-bar --output "$tmp/cli.gz" \
+  "https://github.com/esm-dev/esm.sh/releases/latest/download/cli-${target}.gz"
+gunzip -c "$tmp/cli.gz" > "$tmp/cli"
+[ -s "$tmp/cli" ] || { echo "Empty CLI download" >&2; exit 1; }
+chmod 755 "$tmp/cli"
+mv -f "$tmp/cli" "$bin_dir/esm.sh"
+echo "Installed $bin_dir/esm.sh"
 
-if [ ! -d "$bin_dir" ]; then
-  mkdir -p "$bin_dir"
-fi
+case ":$PATH:" in
+  *":$bin_dir:"*) exit 0 ;;
+esac
 
-curl --fail --location --progress-bar --output "$exe_path.gz" "$dl_url"
-gunzip -c "$exe_path.gz" > "$exe_path"
-chmod +x "$exe_path"
-rm "$exe_path.gz"
-
-shell_name=$(basename "$SHELL")
-case $shell_name in
+config_dir=${XDG_CONFIG_HOME:-$HOME/.config}
+line='export PATH="$HOME/.esm.sh/bin:$PATH"'
+previous="export PATH=$bin_dir:\$PATH"
+case ${SHELL##*/} in
   fish)
-    config_files="$HOME/.config/fish/config.fish"
-  ;;
-  zsh)
-    config_files="$HOME/.zshrc $HOME/.zshenv $XDG_CONFIG_HOME/zsh/.zshrc $XDG_CONFIG_HOME/zsh/.zshenv"
-  ;;
-  bash)
-    config_files="$HOME/.bashrc $HOME/.bash_profile $HOME/.profile $XDG_CONFIG_HOME/bash/.bashrc $XDG_CONFIG_HOME/bash/.bash_profile"
-  ;;
-  ash)
-    config_files="$HOME/.ashrc $HOME/.profile /etc/profile"
-  ;;
-  sh)
-    config_files="$HOME/.ashrc $HOME/.profile /etc/profile"
-  ;;
-  *)
-    config_files="$HOME/.bashrc $HOME/.bash_profile $XDG_CONFIG_HOME/bash/.bashrc $XDG_CONFIG_HOME/bash/.bash_profile"
-  ;;
+    set -- "$config_dir/fish/config.fish"
+    line='fish_add_path "$HOME/.esm.sh/bin"'
+    previous="fish_add_path $bin_dir"
+    ;;
+  zsh) set -- "$HOME/.zshrc" "$HOME/.zshenv" "$config_dir/zsh/.zshrc" "$config_dir/zsh/.zshenv" ;;
+  bash) set -- "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.profile" "$config_dir/bash/.bashrc" "$config_dir/bash/.bash_profile" ;;
+  ash|sh|dash) set -- "$HOME/.ashrc" "$HOME/.profile" ;;
+  *) set -- ;;
 esac
 
-config_file=""
-for file in $config_files; do
-  if [[ -f $file ]]; then
-    config_file=$file
-    break
+for file do
+  [ -f "$file" ] || continue
+  if grep -Fxq -e "$line" -e "$previous" "$file"; then
+    exit 0
   fi
+  [ -w "$file" ] || break
+  printf '\n# esm.sh\n%s\n' "$line" >> "$file"
+  echo "Updated $file. Restart your shell to use esm.sh."
+  exit 0
 done
-
-add_path() {
-  if grep -Fxq "$1" "$config_file"; then
-    echo "esm.sh CLI is already added to \$PATH in $config_file"
-  elif [[ -w $config_file ]]; then
-    echo -e "\n# esm.sh" >> "$config_file"
-    echo "$1" >> "$config_file"
-    echo "\033[32mSuccessfully added esm.sh CLI to \$PATH in $config_file\033[0m"
-  else
-    echo "Manually add the path to $config_file (or similar):"
-    echo "\033[2m  $1\033[22m"
-  fi
-}
-
-if [[ -z $config_file ]]; then
-  echo "No config file found for $shell_name. You may need to manually add to PATH:"
-  echo "\033[2m  export PATH=$bin_dir:\$PATH\033[22m"
-elif [[ ":$PATH:" != *":$bin_dir:"* ]]; then
-  case $shell_name in
-    fish)
-      add_path "fish_add_path $bin_dir"
-    ;;
-    zsh)
-      add_path "export PATH=$bin_dir:\$PATH"
-    ;;
-    bash)
-      add_path "export PATH=$bin_dir:\$PATH"
-    ;;
-    ash)
-      add_path "export PATH=$bin_dir:\$PATH"
-    ;;
-    sh)
-      add_path "export PATH=$bin_dir:\$PATH"
-    ;;
-    *)
-      export PATH=$bin_dir:$PATH
-      echo "Manually add the path to $config_file (or similar):"
-      echo "\033[2m  export PATH=$bin_dir:\$PATH\033[22m"
-    ;;
-  esac
-fi
+printf 'Add this line to your shell profile:\n  %s\n' "$line"

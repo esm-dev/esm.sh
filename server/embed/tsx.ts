@@ -46,20 +46,17 @@ function run() {
       ),
     );
     const hash = [...buffer].map((b) => b.toString(16).padStart(2, "0")).join("");
-    const cacheKey = "esm.sh/tsx." + idx;
-    const hashCacheKey = cacheKey + ".hash";
+    const cacheKey = "esm.sh/tsx.v2." + idx;
+    const prefix = hash + "\n";
     const script = d.createElement("script");
-    let js: string | null | undefined;
+    let js: string | undefined;
     try {
-      const l = localStorage;
-      js = l.getItem(cacheKey);
-      if (js && l.getItem(hashCacheKey) !== hash) {
-        js = null;
-      }
+      const cached = localStorage.getItem(cacheKey);
+      if (cached?.startsWith(prefix)) js = cached.slice(prefix.length);
     } catch {
       // localStorage is disallowed
     }
-    if (!js) {
+    if (js === undefined) {
       if (hostname === "localhost" || hostname === "127.0.0.1") {
         const { transform } = await (tsx ?? (tsx = initTsx()));
         const ret = transform({ filename: "script-" + idx + "." + lang, code, target, jsxImportSource, sourceMap: "inline" });
@@ -81,9 +78,7 @@ function run() {
         }
       }
       try {
-        const l = localStorage;
-        l.setItem(cacheKey, js!);
-        l.setItem(hashCacheKey, hash);
+        localStorage.setItem(cacheKey, prefix + js);
       } catch {
         // localStorage is disallowed
       }

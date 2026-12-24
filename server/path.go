@@ -285,7 +285,7 @@ func isExternalModule(specifier string, external set.ReadOnlySet[string]) bool {
 }
 
 func resolveGhPackageVersion(ctx context.Context, esm EsmPath) (version string, err error) {
-	return withCache("gh/"+esm.PkgName+"@"+esm.PkgVersion, time.Duration(config.NpmQueryCacheTTL)*time.Second, func() (version string, aliasKey string, err error) {
+	return withCache("gh/"+esm.PkgName+"@"+esm.PkgVersion, time.Duration(config.NpmQueryCacheTTL)*time.Second, func() (version string, err error) {
 		var refs []GitRef
 		refs, err = listGhRepoRefsContext(ctx, fmt.Sprintf("https://github.com/%s", esm.PkgName))
 		if err != nil {
@@ -333,7 +333,7 @@ func resolveGhPackageVersion(ctx context.Context, esm EsmPath) (version string, 
 }
 
 func resolvePrPackageVersion(esm EsmPath) (version string, err error) {
-	return withCache("pr/"+esm.PkgName+"@"+esm.PkgVersion, time.Duration(config.NpmQueryCacheTTL)*time.Second, func() (version string, aliasKey string, err error) {
+	return withCache("pr/"+esm.PkgName+"@"+esm.PkgVersion, time.Duration(config.NpmQueryCacheTTL)*time.Second, func() (version string, err error) {
 		u, err := url.Parse(fmt.Sprintf("https://pkg.pr.new/%s@%s", esm.PkgName, esm.PkgVersion))
 		if err != nil {
 			return

@@ -128,7 +128,11 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 	}
 	defer os.Remove(tmp.Name())
 	_, err = io.Copy(tmp, http.MaxBytesReader(w, r.Body, website.MaxArchive))
-	tmp.Close()
+	if closeErr := tmp.Close(); err == nil && closeErr != nil {
+		logger.Errorf("close website archive: %v", closeErr)
+		writeJSONError(w, 500, "could not save website archive")
+		return
+	}
 	if err != nil {
 		if _, ok := err.(*http.MaxBytesError); ok {
 			writeJSONError(w, 413, "website archive is too large")
@@ -203,7 +207,9 @@ func (s *websiteServer) deploy(w http.ResponseWriter, r *http.Request, logger *l
 	if err != nil {
 		// a created archive stays in storage, so it still counts toward the quota
 		if !created {
-			s.db.update(func(tx *bolt.Tx) error { return addWebsiteUsage(tx, record.owner, -int64(len(data))) })
+			if refundErr := s.db.update(func(tx *bolt.Tx) error { return addWebsiteUsage(tx, record.owner, -int64(len(data))) }); refundErr != nil {
+				logger.Errorf("refund website usage for %s: %v", id, refundErr)
+			}
 		}
 		logger.Errorf("deploy %s: %v", id, err)
 		writeJSONError(w, 500, "could not publish website")

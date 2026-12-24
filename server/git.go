@@ -30,14 +30,14 @@ type GitRef struct {
 
 // list refs of a github repository using `git ls-remote repo`
 func listGhRepoRefsContext(ctx context.Context, repo string) (refs []GitRef, err error) {
-	return withCache("git ls-remote "+repo, time.Duration(config.NpmQueryCacheTTL)*time.Second, func() ([]GitRef, string, error) {
+	return withCache("git ls-remote "+repo, time.Duration(config.NpmQueryCacheTTL)*time.Second, func() ([]GitRef, error) {
 		stdout := &bytes.Buffer{}
 		errout := &bytes.Buffer{}
 		select {
 		case gitSema <- struct{}{}:
 			defer func() { <-gitSema }()
 		case <-ctx.Done():
-			return nil, "", ctx.Err()
+			return nil, ctx.Err()
 		}
 		cancelCtx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
@@ -56,9 +56,9 @@ func listGhRepoRefsContext(ctx context.Context, repo string) (refs []GitRef, err
 				if strings.Contains(msg, "terminal prompts disabled") {
 					msg = fmt.Sprintf("repository '%s' not found", repo)
 				}
-				return nil, "", errors.New(msg)
+				return nil, errors.New(msg)
 			}
-			return nil, "", err
+			return nil, err
 		}
 		refs = make([]GitRef, 0)
 		r := bufio.NewReader(stdout)
@@ -70,7 +70,7 @@ func listGhRepoRefsContext(ctx context.Context, repo string) (refs []GitRef, err
 				break
 			}
 			if err != nil {
-				return nil, "", err
+				return nil, err
 			}
 			sha, ref := utils.SplitByLastByte(string(bytes.TrimSpace(line)), '\t')
 			// an annotated tag points to a tag object, the peeled `^{}` line that follows it has the commit
@@ -85,7 +85,7 @@ func listGhRepoRefsContext(ctx context.Context, repo string) (refs []GitRef, err
 				Sha: sha,
 			})
 		}
-		return refs, "", nil
+		return refs, nil
 	})
 }
 

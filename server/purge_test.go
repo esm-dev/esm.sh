@@ -339,7 +339,7 @@ func TestGitHubLogin(t *testing.T) {
 		res := httptest.NewRecorder()
 		handler.ServeHTTP(res, r)
 		if res.Header().Get("Cache-Control") != "no-store" {
-			t.Fatal("cacheable login response")
+			t.Error("cacheable login response")
 		}
 		return res
 	}
@@ -427,7 +427,31 @@ func TestGitHubLogin(t *testing.T) {
 			if res := request("GET", path, nil, ""); res.Code != 400 {
 				t.Fatal("accepted callback without the browser cookie")
 			}
+			if callback == "code=abc" {
+				offline := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					if res := request("GET", "/_auth?error=access_denied&state="+cookies[0].Value, cookies[0], ""); res.Code != 409 {
+						t.Error("second callback interrupted the exchange")
+					}
+					if !strings.Contains(request("POST", poll, nil, bearer).Body.String(), `"pending":true`) {
+						t.Error("poll during exchange should still be pending")
+					}
+					w.WriteHeader(http.StatusServiceUnavailable)
+				}))
+				defer offline.Close()
+				githubOAuthTokenURL = offline.URL
+				failed := request("GET", path, cookies[0], "")
+				githubOAuthTokenURL = server.URL + "/token"
+				if failed.Code != 502 || !strings.Contains(request("POST", poll, nil, bearer).Body.String(), `"pending":true`) {
+					t.Fatal("failed exchange must allow a retry")
+				}
+			}
 			browser := request("GET", path, cookies[0], "")
+			if res := request("GET", signIn, nil, ""); res.Code != 409 {
+				t.Fatal("reopened a completed login before collection")
+			}
+			if res := request("GET", "/_auth?error=access_denied&state="+cookies[0].Value, cookies[0], ""); res.Code != 409 {
+				t.Fatal("a later callback could change the result")
+			}
 			if res := request("POST", poll, nil, "Bearer "+attempt.ID); res.Code != 401 {
 				t.Fatal("accepted the public login ID as a polling secret")
 			}
@@ -700,6 +724,38 @@ func TestPurgeLegacyMetadata(t *testing.T) {
 	}
 	if _, err := NewBuildMetaDB(fs).Get(paths[0]); err != nil {
 		t.Fatalf("purge marker blocked new metadata: %v", err)
+	}
+}
+
+func TestPurgeDuringInstallMiss(t *testing.T) {
+	useNegativeCache(t)
+	previous, transport := config, http.DefaultTransport
+	config = &Config{WorkDir: t.TempDir(), NpmQueryCacheTTL: 60}
+	t.Cleanup(func() { config, http.DefaultTransport = previous, transport })
+	rc := newTestNpmRC()
+	fs, metaDB, logger := newPurgeTestEnv(t)
+	for _, esm := range []EsmPath{
+		{PkgName: "purge-tarball", PkgVersion: "1.0.0"},
+		{PkgName: "owner/repo", PkgVersion: "abc1234", GhPrefix: true},
+		{PkgName: "purge-preview", PkgVersion: "abc1234", PrPrefix: true},
+	} {
+		if !esm.GhPrefix && !esm.PrPrefix {
+			setCacheItem("npm:"+esm.PackageId(), &npm.PackageJSON{
+				Name: esm.PkgName, Version: esm.PkgVersion, Dist: npm.NpmPackageDist{Tarball: npmRegistry + "purge-tarball.tgz"},
+			}, time.Minute)
+		}
+		http.DefaultTransport = ghTestTransport(func(*http.Request) (*http.Response, error) {
+			if _, err := purgePackageCache(rc, metaDB, fs, logger, esm, false, "", ""); err != nil {
+				return nil, err
+			}
+			return &http.Response{StatusCode: 404, Body: http.NoBody}, nil
+		})
+		if _, err := rc.installPackage(esm.Package()); err == nil || !strings.HasSuffix(err.Error(), " not found") {
+			t.Fatalf("%s: expected a missing tarball, got %v", esm.PackageId(), err)
+		}
+		if msg := rc.getCachedPackageNotFound(esm.Package()); msg != "" {
+			t.Errorf("%s: old install restored a purged miss: %s", esm.PackageId(), msg)
+		}
 	}
 }
 

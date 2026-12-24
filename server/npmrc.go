@@ -45,10 +45,16 @@ var (
 	errPackageTooLarge = errors.New("package is too large")
 )
 
+const (
+	versionRouteUnknown uint32 = iota
+	versionRouteAvailable
+	versionRouteUnavailable
+)
+
 type NpmRegistry struct {
 	NpmRegistryConfig
-	versionRouteSupported atomic.Uint32
-	rateLimited           atomic.Uint32
+	versionRoute     atomic.Uint32
+	rateLimitedUntil atomic.Int64
 }
 
 type NpmRC struct {
@@ -138,7 +144,8 @@ func (npmrc *NpmRC) fetchPackageMetadataContext(ctx context.Context, pkgName str
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	key := fmt.Sprintf("%d:%s%s", npmResolutionEpoch(pkgName).Load(), npmrc.getRegistryByPackageName(pkgName).Registry, pkgName)
+	epoch := npmResolutionEpoch(pkgName).Load()
+	key := fmt.Sprintf("%d:%s%s", epoch, npmrc.getRegistryByPackageName(pkgName).Registry, pkgName)
 	if isWellknownVersion {
 		key += "@" + version
 	}
@@ -146,7 +153,7 @@ func (npmrc *NpmRC) fetchPackageMetadataContext(ctx context.Context, pkgName str
 		// One client's departure must not abort a registry fill shared by other callers.
 		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), npmQueryTimeout)
 		defer cancel()
-		metadata, raw, err := npmrc.fetchPackageMetadata(fetchCtx, pkgName, version, isWellknownVersion)
+		metadata, raw, err := npmrc.fetchPackageMetadata(fetchCtx, pkgName, version, isWellknownVersion, epoch)
 		return packageMetadataResult{metadata, raw}, err
 	})
 	select {
@@ -161,8 +168,7 @@ func (npmrc *NpmRC) fetchPackageMetadataContext(ctx context.Context, pkgName str
 	}
 }
 
-func (npmrc *NpmRC) fetchPackageMetadata(ctx context.Context, pkgName string, version string, isWellknownVersion bool) (*npm.PackageMetadata, *npm.PackageJSONRaw, error) {
-	epoch := npmResolutionEpoch(pkgName).Load()
+func (npmrc *NpmRC) fetchPackageMetadata(ctx context.Context, pkgName string, version string, isWellknownVersion bool, epoch uint64) (*npm.PackageMetadata, *npm.PackageJSONRaw, error) {
 	reg := npmrc.getRegistryByPackageName(pkgName)
 	missingKey := "404:" + reg.Registry + pkgName + "@"
 	if message := negativeCache.get(missingKey); message != "" {
@@ -241,7 +247,7 @@ RETRY:
 	// a lagging backup mirror may miss a new package, so its 404 is not a "not found"
 	if (res.StatusCode == 404 || res.StatusCode == 401 || res.StatusCode == 403) && !useBackup {
 		if res.StatusCode == 404 && !useVersionRoute {
-			negativeCache.put(missingKey, fmt.Sprintf("package '%s' not found", pkgName), packageNotFoundTTL)
+			cacheRegistryMiss(pkgName, epoch, missingKey, fmt.Sprintf("package '%s' not found", pkgName))
 		}
 		if isWellknownVersion && version != "latest" {
 			return nil, nil, fmt.Errorf("version %s of '%s' not found", version, pkgName)
@@ -284,7 +290,7 @@ RETRY:
 		return nil, nil, fmt.Errorf("version %s of '%s' not found", version, pkgName)
 	}
 
-	release := lockNpmResolution(pkgName)
+	release := lockNpmResolution(pkgName, true)
 	if epoch == npmResolutionEpoch(pkgName).Load() {
 		packumentCache.Add(packumentKey, &metadata)
 	}
@@ -366,9 +372,10 @@ func (npmrc *NpmRC) getPackageInfoContext(ctx context.Context, pkgName string, v
 		if message := negativeCache.get(key); message != "" {
 			return nil, errors.New(message)
 		}
+		epoch := npmResolutionEpoch(pkgName).Load()
 		defer func() {
 			if err != nil && strings.HasSuffix(err.Error(), " not found") {
-				negativeCache.put(key, err.Error(), packageNotFoundTTL)
+				cacheRegistryMiss(pkgName, epoch, key, err.Error())
 			}
 		}()
 
@@ -412,7 +419,7 @@ func invalidateDistTagCacheIfNewer(pkgName string, version string) {
 	if !ok || !semverLessThan(latest.Version, version) {
 		return
 	}
-	unlock := lockNpmResolution(pkgName)
+	unlock := lockNpmResolution(pkgName, true)
 	defer unlock()
 	v, _ = getCacheItem(key)
 	latest, ok = v.(*npm.PackageJSON)
@@ -526,9 +533,10 @@ func (npmrc *NpmRC) installPackageOnce(ctx context.Context, pkg npm.Package) (pa
 	if message := negativeCache.get(missingKey); message != "" {
 		return nil, errors.New(message)
 	}
+	epoch := npmResolutionEpoch(pkg.Name).Load()
 	defer func() {
 		if err != nil && strings.HasSuffix(err.Error(), " not found") && (strings.HasPrefix(err.Error(), "tarball of package") || strings.HasPrefix(err.Error(), "github: repo")) {
-			negativeCache.put(missingKey, err.Error(), packageNotFoundTTL)
+			cacheRegistryMiss(pkg.Name, epoch, missingKey, err.Error())
 		}
 	}()
 	if err = ensureDir(npmrc.StoreDir()); err != nil {
@@ -823,14 +831,11 @@ func (npmrc *NpmRC) isDeprecated(pkgName string, pkgVersion string) (string, err
 }
 
 func (reg *NpmRegistry) isRateLimited() bool {
-	return reg.rateLimited.Load() == 1
+	return time.Now().UnixNano() < reg.rateLimitedUntil.Load()
 }
 
 func (reg *NpmRegistry) hitRateLimit() {
-	reg.rateLimited.Store(1)
-	time.AfterFunc(30*time.Second, func() {
-		reg.rateLimited.Store(0)
-	})
+	reg.rateLimitedUntil.Store(time.Now().Add(30 * time.Second).UnixNano())
 }
 
 // check if the registry supports the version route
@@ -840,12 +845,8 @@ func (reg *NpmRegistry) isSupportVersionRoute(ctx context.Context, header http.H
 		return true
 	}
 
-	// 0: unknown, 1: supported, 2: unsupported
-	switch reg.versionRouteSupported.Load() {
-	case 1:
-		return true
-	case 2:
-		return false
+	if state := reg.versionRoute.Load(); state != versionRouteUnknown {
+		return state == versionRouteAvailable
 	}
 
 	u, err := url.Parse(reg.Registry + "react/19.0.0")
@@ -860,11 +861,11 @@ func (reg *NpmRegistry) isSupportVersionRoute(ctx context.Context, header http.H
 
 	defer res.Body.Close()
 	if res.StatusCode == 200 {
-		reg.versionRouteSupported.Store(1)
+		reg.versionRoute.Store(versionRouteAvailable)
 		return true
 	}
-	if res.StatusCode != 429 && res.StatusCode < 500 {
-		reg.versionRouteSupported.Store(2)
+	if res.StatusCode != 408 && res.StatusCode != 429 && res.StatusCode < 500 {
+		reg.versionRoute.Store(versionRouteUnavailable)
 	}
 	return false
 }

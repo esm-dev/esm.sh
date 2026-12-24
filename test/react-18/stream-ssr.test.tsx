@@ -1,6 +1,6 @@
 import { assertStringIncludes } from "jsr:@std/assert";
 
-import React from "http://localhost:8080/react@18";
+import * as React from "http://localhost:8080/react@18";
 import { renderToReadableStream } from "http://localhost:8080/react-dom@18/server";
 
 Deno.test("react-18-stream", async () => {

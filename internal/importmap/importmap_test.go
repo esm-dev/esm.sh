@@ -204,6 +204,10 @@ func TestResolveConcurrentScopes(t *testing.T) {
 				if got, ok := im.Resolve("pkg", referrer); !ok || got != "file:///scoped.js" {
 					t.Errorf("unexpected scoped import: %q", got)
 				}
+				if !json.Valid([]byte(im.FormatJSON(0))) {
+					t.Error("invalid JSON during concurrent scope updates")
+				}
+				im.SetScopeImports(scope, nil)
 			}
 		})
 	}
@@ -220,6 +224,8 @@ func TestResolveLongestPrefix(t *testing.T) {
 			"pkg/nested/exact": "./exact.js"
 		},
 		"scopes": {
+			"https://example.com/scoped/deep/main.js": {"pkg/a": "./exact-scope.js"},
+			"https://example.com/scoped/deep/": {"pkg/b": "./deep.js"},
 			"https://example.com/scoped/": {
 				"pkg/": "./scoped/",
 				"pkg/nested/": "./scoped-nested/"
@@ -237,6 +243,10 @@ func TestResolveLongestPrefix(t *testing.T) {
 		{"pkg/nested/file.js?raw#section", "https://example.com/main.js", "https://example.com/app/nested/file.js?raw#section"},
 		{"pkg/nested/exact", "https://example.com/main.js", "https://example.com/app/exact.js"},
 		{"pkg/nested/file.js", "https://example.com/scoped/main.js", "https://example.com/app/scoped-nested/file.js"},
+		{"pkg/a", "https://example.com/scoped/deep/main.js", "https://example.com/app/exact-scope.js"},
+		{"pkg/b", "https://example.com/scoped/deep/main.js", "https://example.com/app/deep.js"},
+		{"pkg/a", "https://example.com/scoped/deep/main.js.map", "https://example.com/app/scoped/a"},
+		{"pkg/b", "https://example.com/scoped/deep/", "https://example.com/app/deep.js"},
 	} {
 		referrer, _ := url.Parse(tc.referrer)
 		for range 100 {
