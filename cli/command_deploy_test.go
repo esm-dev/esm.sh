@@ -25,11 +25,11 @@ func TestLoginDeployAndPurge(t *testing.T) {
 	var version, reservations, polls atomic.Int32
 	var uploadSize atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/auth/cli" {
+		if r.URL.Path == "/_auth/cli" {
 			if r.Method != http.MethodPost {
 				t.Errorf("login method %s", r.Method)
 			}
-			if !r.URL.Query().Has("id") {
+			if !r.URL.Query().Has("code") {
 				if r.Header.Get("Authorization") != "" {
 					t.Error("unexpected credentials on login start")
 				}
@@ -37,7 +37,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 				io.WriteString(w, `{"id":"abcd2345xyz","secret":"poll-secret","code":"ABCD-2345"}`)
 				return
 			}
-			if r.URL.Query().Get("id") != "abcd2345xyz" || r.Header.Get("Authorization") != "Bearer poll-secret" {
+			if r.URL.Query().Get("code") != "abcd2345xyz" || r.Header.Get("Authorization") != "Bearer poll-secret" {
 				t.Error("incorrect login credentials")
 			}
 			if polls.Add(1) == 1 {
@@ -53,7 +53,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
-		case "/auth":
+		case "/_auth":
 			if r.Method != http.MethodGet {
 				t.Errorf("whoami used %s", r.Method)
 			}
@@ -124,7 +124,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			}
 		}
 		if command == "login" {
-			if string(output) != "Open "+origin+"/auth/abcd2345xyz, enter the code ABCD-2345, and sign in with GitHub.\nSigned in as test-user\n" {
+			if string(output) != "Open "+origin+"/_auth/verify?code=abcd2345xyz, enter the code ABCD-2345, and sign in with GitHub.\nSigned in as test-user\n" {
 				t.Fatal("unexpected login output")
 			}
 			filename := filepath.Join(dir, ".esm.sh", "authInfo")

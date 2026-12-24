@@ -29,7 +29,7 @@ func whoamiCommand() error {
 		return err
 	}
 	var user struct{ Login string }
-	if err := api.request(http.MethodGet, "auth", nil, "", http.StatusOK, &user); err != nil {
+	if err := api.request(http.MethodGet, "_auth", nil, "", http.StatusOK, &user); err != nil {
 		return err
 	}
 	if user.Login == "" {
