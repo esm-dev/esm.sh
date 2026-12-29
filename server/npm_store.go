@@ -78,6 +78,11 @@ func (s *npmPackageStore) use(key string, ttl time.Duration) func() {
 			item.timer.Reset(ttl)
 			return
 		}
+		// the key comes from the request, track only a package that is in the store
+		if !existsDir(filepath.Join(s.dir, key)) {
+			delete(s.items, key)
+			return
+		}
 		item.timer = time.AfterFunc(ttl, func() { s.expire(item, false) })
 	}
 }
