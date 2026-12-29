@@ -473,9 +473,11 @@ func (npmrc *NpmRC) installPackage(pkg npm.Package) (packageJson *npm.PackageJSO
 	return npmrc.installPackageContext(context.Background(), pkg)
 }
 
-// validatePackageId rejects a package id that leaves its own directory in the store or the storage.
-func validatePackageId(pkgId string) error {
-	if !filepath.IsLocal(pkgId) || strings.ContainsAny(pkgId, "\\\x00") {
+// validatePackage rejects a package that leaves its own directory in the store or the storage.
+func validatePackage(pkg npm.Package) error {
+	pkgId := pkg.String()
+	validName := pkg.Github || pkg.PkgPrNew || npm.ValidatePackageName(pkg.Name)
+	if !validName || strings.ContainsRune(pkg.Version, '/') || !filepath.IsLocal(pkgId) || strings.ContainsAny(pkgId, "\\\x00") {
 		return errors.New("invalid package path")
 	}
 	for segment := range strings.SplitSeq(pkgId, "/") {
@@ -525,7 +527,7 @@ func (npmrc *NpmRC) installPackageOnce(ctx context.Context, pkg npm.Package) (pa
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := validatePackageId(pkg.String()); err != nil {
+	if err := validatePackage(pkg); err != nil {
 		return nil, err
 	}
 	defer useNpmPackage(ctx, pkg.String())()

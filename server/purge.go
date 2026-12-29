@@ -51,7 +51,7 @@ func purgePackageCache(npmrc *NpmRC, metaDB *BuildMetaDB, esmStorage storage.Sto
 	} else if esmPath.PrPrefix {
 		validName = validatePrPackageName(esmPath.PkgName)
 	}
-	if !validName || validatePackageId(pkgId) != nil {
+	if !validName || validatePackage(esmPath.Package()) != nil {
 		return nil, errors.New("invalid package path")
 	}
 	resp := &purgeResponse{

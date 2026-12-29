@@ -1402,9 +1402,15 @@ func TestPackageIdentityIsNotTakenFromPackageJson(t *testing.T) {
 	if p, err := npmrc.installPackage(npm.Package{Name: "installed", Version: "1.0.0"}); err != nil || p.Name != "installed" || p.Version != "1.0.0" {
 		t.Errorf("install: %+v, %v", p, err)
 	}
-	for _, version := range []string{"x/../other@1.0.0", "x/../../other", "x/./1.0.0"} {
-		if _, err := npmrc.installPackage(npm.Package{Name: "installed", Version: version}); err == nil || err.Error() != "invalid package path" {
-			t.Errorf("install %q: %v", version, err)
+	for _, pkg := range []npm.Package{
+		{Name: "installed", Version: "x/../other@1.0.0"},
+		{Name: "installed", Version: "x/../../other"},
+		{Name: "installed", Version: "1.0.0/node_modules/installed"},
+		{Name: "gh/owner/repo", Version: "1.0.0"},
+		{Name: "owner/../repo", Version: "1.0.0", Github: true},
+	} {
+		if _, err := npmrc.installPackage(pkg); err == nil || err.Error() != "invalid package path" {
+			t.Errorf("install %q: %v", pkg.String(), err)
 		}
 	}
 }
