@@ -277,6 +277,14 @@ RETRY:
 			// the router caches an error starting with "invalid" as a permanent 400
 			return nil, nil, fmt.Errorf("%s: bad response: %w", regUrl.Hostname(), err)
 		}
+		// the answer carries every key of the publisher's package.json, and the decoder
+		// ignores the case of keys, so only a dist tag may take the version from it
+		raw.Name = pkgName
+		if npm.IsExactVersion(version) {
+			raw.Version = version
+		} else if !npm.IsExactVersion(raw.Version) {
+			return nil, nil, fmt.Errorf("%s: bad version of '%s'", regUrl.Hostname(), pkgName)
+		}
 		return nil, &raw, nil
 	}
 
@@ -359,6 +367,8 @@ func (npmrc *NpmRC) getPackageInfoContext(ctx context.Context, pkgName string, v
 		var raw npm.PackageJSONRaw
 		if utils.ParseJSONFile(filepath.Join(npmrc.StoreDir(), pkgName+"@"+version, "node_modules", pkgName, "package.json"), &raw) == nil {
 			useNpmPackage(ctx, pkgName+"@"+version)()
+			// the store path names the package, not its package.json
+			raw.Name, raw.Version = pkgName, version
 			return raw.ToNpmPackage(), nil
 		}
 	}
@@ -397,6 +407,7 @@ func (npmrc *NpmRC) getPackageInfoContext(ctx context.Context, pkgName string, v
 		if !ok {
 			return nil, fmt.Errorf("version %s of '%s' not found", version, pkgName)
 		}
+		rawData.Name, rawData.Version = pkgName, resolvedVersion
 
 		return &rawData, nil
 	})
@@ -452,6 +463,7 @@ func (npmrc *NpmRC) getPackageInfoByDateContext(ctx context.Context, pkgName str
 		if !ok {
 			return nil, fmt.Errorf("resolved version %s of '%s' not found", resolvedVersion, pkgName)
 		}
+		raw.Name, raw.Version = pkgName, resolvedVersion
 
 		return &raw, nil
 	})
@@ -459,6 +471,21 @@ func (npmrc *NpmRC) getPackageInfoByDateContext(ctx context.Context, pkgName str
 
 func (npmrc *NpmRC) installPackage(pkg npm.Package) (packageJson *npm.PackageJSON, err error) {
 	return npmrc.installPackageContext(context.Background(), pkg)
+}
+
+// validatePackage rejects a package that leaves its own directory in the store or the storage.
+func validatePackage(pkg npm.Package) error {
+	pkgId := pkg.String()
+	validName := pkg.Github || pkg.PkgPrNew || npm.ValidatePackageName(pkg.Name)
+	if !validName || strings.ContainsRune(pkg.Version, '/') || !filepath.IsLocal(pkgId) || strings.ContainsAny(pkgId, "\\\x00") {
+		return errors.New("invalid package path")
+	}
+	for segment := range strings.SplitSeq(pkgId, "/") {
+		if segment == "." || segment == ".." {
+			return errors.New("invalid package path")
+		}
+	}
+	return nil
 }
 
 func lockInstall(ctx context.Context, key string) (func(), error) {
@@ -489,11 +516,18 @@ func (npmrc *NpmRC) installPackageContext(ctx context.Context, pkg npm.Package) 
 		npmStore.purgeIdle()
 		packageJson, err = npmrc.installPackageOnce(ctx, pkg)
 	}
+	// the store path names a npm package, not its package.json
+	if err == nil && !pkg.Github && !pkg.PkgPrNew && npm.IsExactVersion(pkg.Version) {
+		packageJson.Name, packageJson.Version = pkg.Name, pkg.Version
+	}
 	return
 }
 
 func (npmrc *NpmRC) installPackageOnce(ctx context.Context, pkg npm.Package) (packageJson *npm.PackageJSON, err error) {
 	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := validatePackage(pkg); err != nil {
 		return nil, err
 	}
 	defer useNpmPackage(ctx, pkg.String())()
