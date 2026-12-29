@@ -721,6 +721,14 @@ func TestHasSideEffects(t *testing.T) {
 			t.Errorf("hasSideEffects(%q) = %v, want %v", path, got, want)
 		}
 	}
+	// many "**" groups must not backtrack exponentially
+	patterns = set.NewReadOnly(strings.Repeat("**/a/", 16) + "b")
+	if hasSideEffects(*patterns, strings.Repeat("a/", 60)+"c") {
+		t.Error("unexpected match")
+	}
+	if !hasSideEffects(*patterns, strings.Repeat("x/a/", 16)+"b") {
+		t.Error("expected match")
+	}
 }
 
 func TestResolveTypesVersions(t *testing.T) {
