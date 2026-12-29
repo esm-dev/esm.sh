@@ -4,10 +4,15 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"encoding/base64"
 	"fmt"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	esbuild "github.com/ije/esbuild-internal/api"
 )
 
 func TestArchiveLimits(t *testing.T) {
@@ -158,5 +163,43 @@ func TestPinnedHTML(t *testing.T) {
 	ServeFiles(res, httptest.NewRequest("GET", "//docs?x=1", nil), map[string][]byte{"docs/index.html": nil}, 0, nil)
 	if res.Header().Get("Location") != "/docs/?x=1" {
 		t.Error("redirect:", res.Header().Get("Location"))
+	}
+}
+
+func TestTransformSourceMapFileRead(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "secret.txt"), []byte("top-secret"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "secret.map"), []byte(`{"version":3,"sources":["secret.txt"],"names":[],"mappings":"AAAA"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	fileURL := "file://" + filepath.ToSlash(dir)
+	dataURL := "data:application/json;base64," + base64.StdEncoding.EncodeToString([]byte(`{"version":3,"sources":["`+fileURL+`/secret.txt"],"names":[],"mappings":"AAAA"}`))
+	for _, url := range []string{dataURL, fileURL + "/secret.map"} {
+		for _, test := range [][2]string{
+			{"js", "console.log(1)\n//# sourceMappingURL=" + url},
+			{"js", "console.log(1)\n/*# sourceMappingURL=" + url + " */"},
+			{"tsx", "console.log(<a />)\n//@ sourceMappingURL=" + url},
+			{"css", "a { color: red }\n/*@ sourceMappingURL=" + url + " */"},
+			{"css", "a { color: red }\n/*# sourceMappingURL=" + url + " */\nb { background: url(x"},
+			{"css", "a { color: red }\n/*# sourceMappingURL=" + url + " */\nb { content: \"x\\"},
+		} {
+			for _, sourceMap := range []string{"external", "inline"} {
+				out, err := Transform(TransformOptions{Lang: test[0], Code: test[1], SourceMap: sourceMap}, nil, 0, esbuild.ESNext)
+				if err != nil {
+					t.Fatal(err)
+				}
+				sm := out.Map
+				if sourceMap == "inline" {
+					_, encoded, _ := strings.Cut(out.Code, "sourceMappingURL=data:application/json;base64,")
+					data, _ := base64.StdEncoding.DecodeString(strings.TrimSuffix(strings.TrimSpace(encoded), " */"))
+					sm = string(data)
+				}
+				if !strings.Contains(sm, `"mappings"`) || strings.Contains(sm, "top-secret") {
+					t.Fatalf("%s: unexpected source map of %q: %s", sourceMap, test[1], sm)
+				}
+			}
+		}
 	}
 }

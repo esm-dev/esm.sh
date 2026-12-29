@@ -1145,6 +1145,20 @@ func (ctx *BuildContext) buildModule(analyzeMode bool) (meta *BuildMeta, include
 				if !strings.HasPrefix(args.Path, wdPrefix) && !strings.HasPrefix(args.Path, realWDPrefix) {
 					return esbuild.OnLoadResult{}, errors.New("cannot load a file outside the build directory")
 				}
+				// esbuild loads a file imported with attributes as JSON, text or bytes
+				if config.SourceMap && len(args.With) == 0 {
+					switch loader := loaders[path.Ext(args.Path)]; loader {
+					case esbuild.LoaderJS, esbuild.LoaderJSX, esbuild.LoaderTS, esbuild.LoaderTSX, esbuild.LoaderCSS:
+						data, err := os.ReadFile(args.Path)
+						if err != nil {
+							return esbuild.OnLoadResult{}, err
+						}
+						code := string(data)
+						if contents := website.IgnoreSourceMapComment(code, loader); contents != code {
+							return esbuild.OnLoadResult{Contents: &contents, Loader: esbuild.LoaderDefault}, nil
+						}
+					}
+				}
 				return esbuild.OnLoadResult{}, nil
 			})
 
@@ -1241,6 +1255,7 @@ func (ctx *BuildContext) buildModule(analyzeMode bool) (meta *BuildMeta, include
 					if err != nil {
 						return esbuild.OnLoadResult{}, err
 					}
+					out.Code = website.IgnoreSourceMapComment(out.Code, esbuild.LoaderJS)
 					return esbuild.OnLoadResult{
 						Contents:   &out.Code,
 						ResolveDir: path.Dir(args.Path),
@@ -1279,6 +1294,7 @@ func (ctx *BuildContext) buildModule(analyzeMode bool) (meta *BuildMeta, include
 					if err != nil {
 						return esbuild.OnLoadResult{}, err
 					}
+					out.Code = website.IgnoreSourceMapComment(out.Code, esbuild.LoaderJS)
 					if out.Lang == "ts" {
 						return esbuild.OnLoadResult{
 							Contents:   &out.Code,

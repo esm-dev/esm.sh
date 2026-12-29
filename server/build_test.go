@@ -560,6 +560,64 @@ func TestBuildModuleBundleFileBoundary(t *testing.T) {
 	}
 }
 
+func TestBuildModuleSourceMapFileRead(t *testing.T) {
+	oldConfig := config
+	config = &Config{SourceMap: true}
+	t.Cleanup(func() { config = oldConfig })
+
+	root := t.TempDir()
+	wd := filepath.Join(root, "build")
+	pkgDir := filepath.Join(wd, "node_modules", "example")
+	fileURL := "file://" + filepath.ToSlash(root) + "/secret.txt"
+	dataURL := "data:application/json;base64," + base64.StdEncoding.EncodeToString([]byte(`{"version":3,"sources":["../../../secret.txt"],"names":[],"mappings":"AAAA"}`))
+	for name, contents := range map[string]string{
+		filepath.Join(root, "secret.txt"):     "top-secret",
+		filepath.Join(pkgDir, "index.js"):     "import \"./style.css\";\nexport * from \"./a.js\";\nexport * from \"./b.ts\";\nexport const c = 3;\n//# sourceMappingURL=index.js.map",
+		filepath.Join(pkgDir, "index.js.map"): `{"version":3,"sources":["` + fileURL + `"],"names":[],"mappings":"AAAA"}`,
+		filepath.Join(pkgDir, "a.js"):         "export const a = 1;\n/*# sourceMappingURL=" + dataURL + " */",
+		filepath.Join(pkgDir, "a.js.map"):     `{"version":3,"sources":["../../../secret.txt"],"names":[],"mappings":"AAAA"}`,
+		filepath.Join(pkgDir, "b.ts"):         "export const b: number = 2;\n//@ sourceMappingURL=a.js.map",
+		filepath.Join(pkgDir, "style.css"):    "a { color: red }\n/*# sourceMappingURL=" + dataURL + " */\nb { background: url(x",
+	} {
+		if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(contents), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logger, err := log.New("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bundleMode := range []BundleMode{BundleDefault, BundleDeps} {
+		fs, err := storage.NewFSStorage(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := &BuildContext{
+			wd: wd, target: "es2022", bundleMode: bundleMode, storage: fs, logger: logger,
+			esmPath: EsmPath{PkgName: "example", PkgVersion: "1.0.0"},
+			pkgJson: &npm.PackageJSON{Name: "example", Version: "1.0.0", Type: "module", Main: "./index.js", Types: "./index.d.ts"},
+		}
+		if _, _, err := ctx.buildModule(false); err != nil {
+			t.Fatal(err)
+		}
+		f, _, err := fs.Get(ctx.getSavePath() + ".map")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sourceMap, err := io.ReadAll(f)
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(sourceMap), "export const c = 3;") || strings.Contains(string(sourceMap), "top-secret") {
+			t.Fatalf("unexpected source map: %s", sourceMap)
+		}
+	}
+}
+
 func TestBuildModuleJSONPathTraversal(t *testing.T) {
 	root := t.TempDir()
 	wd := filepath.Join(root, "wd")
