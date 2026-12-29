@@ -20,7 +20,6 @@ import (
 	"github.com/ije/esbuild-internal/js_ast"
 	"github.com/ije/esbuild-internal/js_parser"
 	"github.com/ije/esbuild-internal/logger"
-	"github.com/ije/gox/set"
 	"github.com/ije/gox/utils"
 )
 
@@ -133,18 +132,29 @@ func (ctx *BuildContext) resolveEntry(esm EsmPath) (entry BuildEntry) {
 				}
 			} else {
 				// like Node, the pattern with the longest prefix wins
-				keys := slices.Clone(pkgJson.Exports.Keys())
-				slices.SortStableFunc(keys, func(a, b string) int {
-					i, j := strings.IndexByte(a, '*'), strings.IndexByte(b, '*')
-					if i < 0 {
-						i = len(a)
+				ctx.exportsOnce.Do(func() {
+					// other keys can't match, the exact lookup above has missed
+					for _, key := range pkgJson.Exports.Keys() {
+						if strings.Contains(key, "*") || key != stripEntryModuleExt(key) {
+							ctx.exportKeys = append(ctx.exportKeys, key)
+						}
 					}
-					if j < 0 {
-						j = len(b)
-					}
-					return j - i
+					slices.SortStableFunc(ctx.exportKeys, func(a, b string) int {
+						i, j := strings.IndexByte(a, '*'), strings.IndexByte(b, '*')
+						if i < 0 {
+							i = len(a)
+						}
+						if j < 0 {
+							j = len(b)
+						}
+						return j - i
+					})
 				})
-				for _, name := range keys {
+				budget := maxAsteriskGrowth
+				for _, name := range ctx.exportKeys {
+					if ctx.checkCanceled() != nil {
+						return
+					}
 					conditions, _ := pkgJson.Exports.Get(name)
 					if subPath == stripEntryModuleExt(subPath) {
 						name = stripEntryModuleExt(name)
@@ -177,7 +187,7 @@ func (ctx *BuildContext) resolveEntry(esm EsmPath) (entry BuildEntry) {
 								"./lib/*": "./dist/lib/*.js",
 							}
 							*/
-							path := strings.ReplaceAll(s, "*", diff)
+							path := replaceAsterisk(s, diff, &budget)
 							if endsWith(path, ".mjs", ".js", ".cjs") {
 								if ctx.existsPkgFile(path) {
 									exportEntry.update(path, pkgJson.Type == "module")
@@ -212,7 +222,7 @@ func (ctx *BuildContext) resolveEntry(esm EsmPath) (entry BuildEntry) {
 								},
 							}
 							*/
-							exportEntry = ctx.resolveConditionExportEntry(resloveAsteriskPathMapping(obj, diff), pkgJson.Type)
+							exportEntry = ctx.resolveConditionExportEntry(resloveAsteriskPathMapping(obj, diff, &budget), pkgJson.Type)
 							ctx.finalizeBuildEntry(&exportEntry)
 							if !exportEntry.isEmpty() {
 								break
@@ -526,7 +536,7 @@ func (ctx *BuildContext) resolveEntry(esm EsmPath) (entry BuildEntry) {
 									entry.types = prefix + suffix
 								} else if after, ok0 := strings.CutPrefix(types, prefix); ok0 {
 									diff := after
-									entry.types = strings.ReplaceAll(path, "*", diff)
+									entry.types = replaceAsterisk(path, diff, new(maxAsteriskGrowth))
 								} else {
 									entry.types = prefix + types[2:]
 								}
@@ -859,7 +869,7 @@ func (ctx *BuildContext) resolveExternalModule(specifier string, kind esbuild.Re
 			sideEffects = esbuild.SideEffectsFalse
 		} else if ctx.pkgJson.SideEffects.Len() > 0 {
 			entry := ctx.resolveEntry(esmPath)
-			if entry.main != "" && !hasSideEffects(ctx.pkgJson.SideEffects, entry.main) {
+			if entry.main != "" && !ctx.hasSideEffects(entry.main) {
 				sideEffects = esbuild.SideEffectsFalse
 			}
 		}
@@ -897,7 +907,7 @@ func (ctx *BuildContext) resolveExternalModule(specifier string, kind esbuild.Re
 				sideEffects = esbuild.SideEffectsFalse
 			} else if ctx.pkgJson.SideEffects.Len() > 0 {
 				entry := ctx.resolveEntry(subModule)
-				if entry.main != "" && !hasSideEffects(ctx.pkgJson.SideEffects, entry.main) {
+				if entry.main != "" && !ctx.hasSideEffects(entry.main) {
 					sideEffects = esbuild.SideEffectsFalse
 				}
 			}
@@ -1463,7 +1473,16 @@ func matchAsteriskExport(exportName string, subModuleName string) (diff string, 
 	return "", false
 }
 
-func resloveAsteriskPathMapping(conditions npm.JSONObject, diff string) npm.JSONObject {
+// replaceAsterisk replaces "*" in the target of an `exports`/`imports` pattern with the matched part,
+// it keeps the target as-is once the budget is used up, so many "*" can't eat the memory.
+func replaceAsterisk(target string, diff string, budget *int) string {
+	if *budget -= strings.Count(target, "*") * len(diff); *budget < 0 {
+		return target
+	}
+	return strings.ReplaceAll(target, "*", diff)
+}
+
+func resloveAsteriskPathMapping(conditions npm.JSONObject, diff string, budget *int) npm.JSONObject {
 	var keys []string
 	var values = map[string]any{}
 	for _, key := range conditions.Keys() {
@@ -1471,10 +1490,10 @@ func resloveAsteriskPathMapping(conditions npm.JSONObject, diff string) npm.JSON
 		if ok {
 			if s, ok := value.(string); ok {
 				keys = append(keys, key)
-				values[key] = strings.ReplaceAll(s, "*", diff)
+				values[key] = replaceAsterisk(s, diff, budget)
 			} else if c, ok := value.(npm.JSONObject); ok {
 				keys = append(keys, key)
-				values[key] = resloveAsteriskPathMapping(c, diff)
+				values[key] = resloveAsteriskPathMapping(c, diff, budget)
 			}
 		}
 	}
@@ -1524,9 +1543,12 @@ func stripEntryModuleExt(s string) string {
 
 // hasSideEffects matches a module path against the `sideEffects` globs of package.json,
 // a pattern without "/" matches in any directory (same as webpack and esbuild).
-func hasSideEffects(patterns set.ReadOnlySet[string], modulePath string) bool {
+func (ctx *BuildContext) hasSideEffects(modulePath string) bool {
 	n := strings.Split(strings.TrimPrefix(modulePath, "./"), "/")
-	for _, pattern := range patterns.Values() {
+	for _, pattern := range ctx.pkgJson.SideEffects.Values() {
+		if ctx.checkCanceled() != nil {
+			return true
+		}
 		pattern = strings.TrimPrefix(pattern, "./")
 		if !strings.Contains(pattern, "/") {
 			pattern = "**/" + pattern
