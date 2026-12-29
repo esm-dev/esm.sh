@@ -1,5 +1,20 @@
 # Server Changelog
 
+## v140_5
+
+* Add no-build website deployments. `POST /deploy` publishes a website to `<appid>.<websiteHost>`, with HTML, SPA routes, static assets, and compiled TypeScript, JSX, Vue, Svelte, and Tailwind CSS. (#1526, #1530)
+* Add GitHub login for the CLI with `POST /auth`, `GET /auth/verify`, and `POST /auth/whoami`. Set `githubClientId` and `githubClientSecret`, and use `/_oauth` as the OAuth callback URL. (#1526, #1538)
+* Replace the purge page and its proof-of-work challenge with `POST /purge`, which requires login. Set `PURGE_CACHE=true` to allow five anonymous purges per minute per IP. (#1526)
+* Keep bundle file loads, CSS export entries, and input source maps inside the build or package directory. (#1524, #1535, #1536)
+* Take the package name and version from the request instead of `package.json`, and validate GitHub repository names in dependencies. (#1529, #1537)
+* Bound the resolver work driven by `package.json`, including `sideEffects` globs, `exports` patterns, and large `exports` maps. (#1534, #1539)
+* Stop tracking packages that are not installed in the npm store, so requests for unknown packages no longer grow memory. (#1540)
+* Serve an exact build URL the same way whether the file is stored or just built, and return the same status and headers for `HEAD` as for `GET`. (#1528)
+* Fix prereleases in date-based resolution, `typesVersions` range selection, self-imports of GitHub packages, and builds that changed with the order of `?conditions`. (#1528)
+* Keep a dependency when the registry times out during install, and do not cache a 404 for a version published a moment ago or a package purged during a build. (#1528, #1532)
+* Give raw JSON files and their JavaScript modules distinct ETags. (#1525)
+* Verify the Deno download by checksum, and roll back a deploy when the health check fails. (#1528)
+
 ## v140_4
 
 * Fix relative module worker URLs so MapLibre GL can load its worker. (#1518)
