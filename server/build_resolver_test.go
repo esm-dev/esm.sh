@@ -669,6 +669,10 @@ func TestResolveEntryRegressions(t *testing.T) {
 		{"browser condition in dev", `{"exports":{".":{"browser":"./browser.js","import":"./index.mjs","require":"./index.cjs"}}}`, []string{"browser.js", "index.mjs", "index.cjs"}, "", true, "./browser.js"},
 		{"extensionless mjs export", `{"exports":{"./foo":"./lib/foo"}}`, []string{"lib/foo.mjs"}, "foo", false, "./lib/foo.mjs"},
 		{"longest pattern prefix", `{"exports":{"./*":"./dist/*.js","./internal/*":"./internal/*.js"}}`, []string{"dist/internal/a.js", "internal/a.js"}, "internal/a", false, "./internal/a.js"},
+		{"css export", `{"exports":{"./a.css":"dist/a.css"}}`, []string{"a.css", "dist/a.css"}, "a.css", false, "./dist/a.css"},
+		{"css export outside the package", `{"exports":{"./a.css":"../../outside"}}`, []string{"a.css", "../../outside"}, "a.css", false, "a.css"},
+		{"export outside the package", `{"exports":{"./foo":"../../outside"}}`, []string{"foo.js", "../../outside"}, "foo", false, "./foo.js"},
+		{"css default export outside the package", `{"exports":{"./a.css":{"default":"../../outside"}}}`, []string{"a.css", "../../outside"}, "a.css", false, "a.css"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			wd := t.TempDir()
@@ -716,6 +720,14 @@ func TestHasSideEffects(t *testing.T) {
 		if got := hasSideEffects(*patterns, path); got != want {
 			t.Errorf("hasSideEffects(%q) = %v, want %v", path, got, want)
 		}
+	}
+	// many "**" groups must not backtrack exponentially
+	patterns = set.NewReadOnly(strings.Repeat("**/a/", 16) + "b")
+	if hasSideEffects(*patterns, strings.Repeat("a/", 60)+"c") {
+		t.Error("unexpected match")
+	}
+	if !hasSideEffects(*patterns, strings.Repeat("x/a/", 16)+"b") {
+		t.Error("expected match")
 	}
 }
 

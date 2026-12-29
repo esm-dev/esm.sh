@@ -85,20 +85,17 @@ func (ctx *BuildContext) resolveEntry(esm EsmPath) (entry BuildEntry) {
 					return
 				case ".css":
 					// check if CSS file is defined in exports
-					if pkgJson.Exports.Len() > 0 {
-						if v, ok := pkgJson.Exports.Get("./" + subPath); ok {
-							if s, ok := v.(string); ok {
-								entry.update(s, true)
+					if v, ok := pkgJson.Exports.Get("./" + subPath); ok {
+						if obj, ok := v.(npm.JSONObject); ok {
+							// handle conditional exports like {"types": "...", "default": "..."}
+							v, _ = obj.Get("default")
+						}
+						if s, ok := v.(string); ok {
+							// keep the entry inside the package directory
+							entry.update(s, true)
+							ctx.finalizeBuildEntry(&entry)
+							if entry.main != "" {
 								return
-							}
-							if obj, ok := v.(npm.JSONObject); ok {
-								// handle conditional exports like {"types": "...", "default": "..."}
-								if defaultPath, ok := obj.Get("default"); ok {
-									if s, ok := defaultPath.(string); ok {
-										entry.update(s, true)
-										return
-									}
-								}
 							}
 						}
 					}
@@ -1262,12 +1259,10 @@ func (ctx *BuildContext) getPkgFullPath(subPath string) string {
 }
 
 func (ctx *BuildContext) existsPkgFile(fp ...string) bool {
-	args := make([]string, 3+len(fp))
-	args[0] = ctx.wd
-	args[1] = "node_modules"
-	args[2] = ctx.esmPath.PkgName
-	copy(args[3:], fp)
-	return existsFile(path.Join(args...))
+	pkgDir := path.Join(ctx.wd, "node_modules", ctx.esmPath.PkgName)
+	filename := path.Join(pkgDir, path.Join(fp...))
+	// do not probe files outside the package directory
+	return strings.HasPrefix(filename, pkgDir+"/") && existsFile(filename)
 }
 
 func (ctx *BuildContext) resloveSubModule(subPath string) (string, bool) {
@@ -1530,37 +1525,38 @@ func stripEntryModuleExt(s string) string {
 // hasSideEffects matches a module path against the `sideEffects` globs of package.json,
 // a pattern without "/" matches in any directory (same as webpack and esbuild).
 func hasSideEffects(patterns set.ReadOnlySet[string], modulePath string) bool {
-	var match func(p, n []string) bool
-	match = func(p, n []string) bool {
-		for len(p) > 0 {
-			if p[0] == "**" {
-				for len(p) > 0 && p[0] == "**" {
-					p = p[1:]
-				}
-				for i := range len(n) + 1 {
-					if match(p, n[i:]) {
-						return true
-					}
-				}
-				return false
-			}
-			if len(n) == 0 {
-				return false
-			}
-			if ok, _ := path.Match(p[0], n[0]); !ok {
-				return false
-			}
-			p, n = p[1:], n[1:]
-		}
-		return len(n) == 0
-	}
-	name := strings.Split(strings.TrimPrefix(modulePath, "./"), "/")
+	n := strings.Split(strings.TrimPrefix(modulePath, "./"), "/")
 	for _, pattern := range patterns.Values() {
 		pattern = strings.TrimPrefix(pattern, "./")
 		if !strings.Contains(pattern, "/") {
 			pattern = "**/" + pattern
 		}
-		if match(strings.Split(pattern, "/"), name) {
+		p := strings.Split(pattern, "/")
+		// on a mismatch, only retry from the last "**", so the match is O(len(p) * len(n))
+		pi, ni, starP, starN := 0, 0, -1, 0
+		for ni < len(n) {
+			if pi < len(p) {
+				if p[pi] == "**" {
+					starP, starN = pi, ni
+					pi++
+					continue
+				}
+				if ok, _ := path.Match(p[pi], n[ni]); ok {
+					pi++
+					ni++
+					continue
+				}
+			}
+			if starP < 0 {
+				break
+			}
+			starN++
+			pi, ni = starP+1, starN
+		}
+		for pi < len(p) && p[pi] == "**" {
+			pi++
+		}
+		if ni == len(n) && pi == len(p) {
 			return true
 		}
 	}
