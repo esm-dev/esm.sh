@@ -104,6 +104,12 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 				cliLoginToken(w, r)
 				return
 
+			case "/auth/whoami":
+				if session := requireGitHubLogin(w, r); session != nil {
+					writeJSON(w, http.StatusOK, session)
+				}
+				return
+
 			case "/transform":
 				var options TransformOptions
 				err := json.NewDecoder(io.LimitReader(r.Body, 2*MB)).Decode(&options)

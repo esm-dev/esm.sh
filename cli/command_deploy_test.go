@@ -51,8 +51,8 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
-		case "/auth/verify":
-			if r.Method != http.MethodGet {
+		case "/auth/whoami":
+			if r.Method != http.MethodPost {
 				t.Errorf("whoami used %s", r.Method)
 			}
 			io.WriteString(w, `{"id":42,"login":"test-user"}`)
