@@ -85,20 +85,17 @@ func (ctx *BuildContext) resolveEntry(esm EsmPath) (entry BuildEntry) {
 					return
 				case ".css":
 					// check if CSS file is defined in exports
-					if pkgJson.Exports.Len() > 0 {
-						if v, ok := pkgJson.Exports.Get("./" + subPath); ok {
-							if s, ok := v.(string); ok {
-								entry.update(s, true)
+					if v, ok := pkgJson.Exports.Get("./" + subPath); ok {
+						if obj, ok := v.(npm.JSONObject); ok {
+							// handle conditional exports like {"types": "...", "default": "..."}
+							v, _ = obj.Get("default")
+						}
+						if s, ok := v.(string); ok {
+							// keep the entry inside the package directory
+							entry.update(s, true)
+							ctx.finalizeBuildEntry(&entry)
+							if entry.main != "" {
 								return
-							}
-							if obj, ok := v.(npm.JSONObject); ok {
-								// handle conditional exports like {"types": "...", "default": "..."}
-								if defaultPath, ok := obj.Get("default"); ok {
-									if s, ok := defaultPath.(string); ok {
-										entry.update(s, true)
-										return
-									}
-								}
 							}
 						}
 					}
@@ -1262,12 +1259,10 @@ func (ctx *BuildContext) getPkgFullPath(subPath string) string {
 }
 
 func (ctx *BuildContext) existsPkgFile(fp ...string) bool {
-	args := make([]string, 3+len(fp))
-	args[0] = ctx.wd
-	args[1] = "node_modules"
-	args[2] = ctx.esmPath.PkgName
-	copy(args[3:], fp)
-	return existsFile(path.Join(args...))
+	pkgDir := path.Join(ctx.wd, "node_modules", ctx.esmPath.PkgName)
+	filename := path.Join(pkgDir, path.Join(fp...))
+	// do not probe files outside the package directory
+	return strings.HasPrefix(filename, pkgDir+"/") && existsFile(filename)
 }
 
 func (ctx *BuildContext) resloveSubModule(subPath string) (string, bool) {
