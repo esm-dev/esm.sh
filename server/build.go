@@ -181,8 +181,9 @@ func (ctx *BuildContext) Build(buildCtx context.Context) (meta *BuildMeta, err e
 			return nil, errors.New(message)
 		}
 		defer func() {
-			// Missing dependencies and transient install failures can recover.
-			if err == nil || ctx.pkgJson == nil {
+			// Missing dependencies and transient install failures can recover,
+			// and a canceled build resolves no entry.
+			if err == nil || ctx.pkgJson == nil || ctx.checkCanceled() != nil {
 				return
 			}
 			entry := ctx.resolveEntry(ctx.esmPath)

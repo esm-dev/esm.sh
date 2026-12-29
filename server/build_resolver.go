@@ -131,9 +131,6 @@ func (ctx *BuildContext) resolveEntry(esm EsmPath) (entry BuildEntry) {
 					exportEntry = ctx.resolveConditionExportEntry(obj, pkgJson.Type)
 				}
 			} else {
-				if ctx.checkCanceled() != nil {
-					return
-				}
 				// like Node, the pattern with the longest prefix wins
 				ctx.exportsOnce.Do(func() {
 					// other keys can't match, the exact lookup above has missed
@@ -153,7 +150,11 @@ func (ctx *BuildContext) resolveEntry(esm EsmPath) (entry BuildEntry) {
 						return j - i
 					})
 				})
+				budget := maxAsteriskGrowth
 				for _, name := range ctx.exportKeys {
+					if ctx.checkCanceled() != nil {
+						return
+					}
 					conditions, _ := pkgJson.Exports.Get(name)
 					if subPath == stripEntryModuleExt(subPath) {
 						name = stripEntryModuleExt(name)
@@ -186,7 +187,7 @@ func (ctx *BuildContext) resolveEntry(esm EsmPath) (entry BuildEntry) {
 								"./lib/*": "./dist/lib/*.js",
 							}
 							*/
-							path := replaceAsterisk(s, diff, new(maxAsteriskGrowth))
+							path := replaceAsterisk(s, diff, &budget)
 							if endsWith(path, ".mjs", ".js", ".cjs") {
 								if ctx.existsPkgFile(path) {
 									exportEntry.update(path, pkgJson.Type == "module")
@@ -221,7 +222,7 @@ func (ctx *BuildContext) resolveEntry(esm EsmPath) (entry BuildEntry) {
 								},
 							}
 							*/
-							exportEntry = ctx.resolveConditionExportEntry(resloveAsteriskPathMapping(obj, diff, new(maxAsteriskGrowth)), pkgJson.Type)
+							exportEntry = ctx.resolveConditionExportEntry(resloveAsteriskPathMapping(obj, diff, &budget), pkgJson.Type)
 							ctx.finalizeBuildEntry(&exportEntry)
 							if !exportEntry.isEmpty() {
 								break
