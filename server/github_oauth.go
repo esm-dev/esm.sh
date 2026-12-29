@@ -41,12 +41,12 @@ const (
 )
 
 type cliLogin struct {
-	secret  string
-	code    string
-	mu      sync.Mutex
-	fails   int
-	state   loginState
-	session *githubSession
+	secret   string
+	userCode string
+	mu       sync.Mutex
+	fails    int
+	state    loginState
+	session  *githubSession
 }
 
 type githubSession struct {
@@ -109,7 +109,7 @@ func requireGitHubLogin(w http.ResponseWriter, r *http.Request) *githubSession {
 		}
 	}
 	w.Header().Set("WWW-Authenticate", "Bearer")
-	writeJSON(w, http.StatusUnauthorized, map[string]any{"code": 401, "message": "run esm.sh login first", "login": "/auth"})
+	writeJSON(w, http.StatusUnauthorized, map[string]any{"code": 401, "message": "run esm.sh login first", "login": "/auth/verify"})
 	return nil
 }
 
@@ -119,15 +119,15 @@ func cliLoginToken(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusServiceUnavailable, "GitHub OAuth is not configured")
 		return
 	}
-	id := r.URL.Query().Get("id")
+	id := r.URL.Query().Get("code")
 	if id == "" {
 		if !rateAllowed("cli-login:"+rateClient(r), 10) {
 			writeJSONError(w, http.StatusTooManyRequests, "too many login attempts, please try again later")
 			return
 		}
-		id, secret, code := rand.Text(), rand.Text(), rand.Text()[:8]
-		cliLogins.Add(id, &cliLogin{secret: secret, code: code})
-		writeJSON(w, http.StatusCreated, map[string]string{"id": id, "secret": secret, "code": code[:4] + "-" + code[4:]})
+		id, secret, userCode := rand.Text(), rand.Text(), rand.Text()[:8]
+		cliLogins.Add(id, &cliLogin{secret: secret, userCode: userCode})
+		writeJSON(w, http.StatusCreated, map[string]string{"code": id, "secret": secret, "userCode": userCode[:4] + "-" + userCode[4:]})
 		return
 	}
 	attempt, ok := cliLogins.Get(id)
@@ -158,11 +158,11 @@ func cliLoginToken(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"login": session.Login, "token": signGitHubSession(session)})
 }
 
-func githubOAuthLogin(w http.ResponseWriter, r *http.Request, sessionID string, logger *log.Logger) {
+func githubOAuthLogin(w http.ResponseWriter, r *http.Request, logger *log.Logger) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' "+githubOAuthAuthorizeURL)
-	if sessionID == "" && r.Header.Get("Authorization") != "" {
+	if r.Header.Get("Authorization") != "" {
 		if session := requireGitHubLogin(w, r); session != nil {
 			writeJSON(w, http.StatusOK, session)
 		}
@@ -173,17 +173,18 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, sessionID string, 
 		return
 	}
 	origin := getOrigin(r)
-	redirectURI := origin + "/auth"
-	cookie := &http.Cookie{Name: githubStateCookie, Path: "/auth", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(origin, "https://")}
+	redirectURI := origin + "/auth/verify"
+	cookie := &http.Cookie{Name: githubStateCookie, Path: "/auth/verify", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(origin, "https://")}
 	query := r.URL.Query()
-	if sessionID != "" || !query.Has("state") && !query.Has("code") && !query.Has("error") {
+	if !query.Has("state") && !query.Has("error") {
 		cookie.Value, cookie.MaxAge = rand.Text(), 600
 		params := url.Values{
 			"client_id":    {config.GitHubClientID},
 			"redirect_uri": {redirectURI},
 			"scope":        {"read:user"},
 		}
-		if sessionID != "" {
+		// without the OAuth state, the code is a CLI login code
+		if sessionID := query.Get("code"); sessionID != "" {
 			attempt, ok := cliLogins.Peek(sessionID)
 			if !ok {
 				writeStatus(w, http.StatusGone, "Login expired. Run esm.sh login again.")
@@ -204,11 +205,11 @@ func githubOAuthLogin(w http.ResponseWriter, r *http.Request, sessionID string, 
 			if !query.Has("user_code") {
 				attempt.mu.Unlock()
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
-				io.WriteString(w, `<!DOCTYPE html><title>esm.sh login</title><form><p>Enter the code shown by <code>esm.sh login</code> in your terminal.</p><p><strong>Never enter a code that someone else sent you.</strong></p><input aria-label="Terminal code" name="user_code" placeholder="XXXX-XXXX" autocomplete="off" autofocus required> <button>Continue</button></form>`)
+				io.WriteString(w, `<!DOCTYPE html><title>esm.sh login</title><form><p>Enter the code shown by <code>esm.sh login</code> in your terminal.</p><p><strong>Never enter a code that someone else sent you.</strong></p><input type="hidden" name="code" value="`+sessionID+`"><input aria-label="Terminal code" name="user_code" placeholder="XXXX-XXXX" autocomplete="off" autofocus required> <button>Continue</button></form>`)
 				return
 			}
-			code := strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(query.Get("user_code")))
-			if !hmac.Equal([]byte(code), []byte(attempt.code)) {
+			userCode := strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(query.Get("user_code")))
+			if !hmac.Equal([]byte(userCode), []byte(attempt.userCode)) {
 				attempt.fails++
 				message := "Wrong code. Go back and try again."
 				if attempt.fails >= 5 {
