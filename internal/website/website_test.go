@@ -203,3 +203,14 @@ func TestTransformSourceMapFileRead(t *testing.T) {
 		}
 	}
 }
+
+func TestTransformInlineSourceMap(t *testing.T) {
+	dataURL := "data:application/json;base64," + base64.StdEncoding.EncodeToString([]byte(`{"version":3,"sources":["App.vue"],"sourcesContent":["<template>app</template>"],"names":[],"mappings":"AAAA"}`))
+	out, err := Transform(TransformOptions{Lang: "js", Code: "console.log(1)\n//# sourceMappingURL=" + dataURL, SourceMap: "external"}, nil, 0, esbuild.ESNext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.Map, "<template>app</template>") {
+		t.Fatalf("unexpected source map: %s", out.Map)
+	}
+}

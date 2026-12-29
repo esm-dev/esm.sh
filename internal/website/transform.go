@@ -48,21 +48,6 @@ func jsxImportSource(imports *importmap.Imports) string {
 	return "react"
 }
 
-// IgnoreSourceMapComment stops esbuild from loading the input source map of the code.
-// esbuild follows a `sourceMappingURL` comment, and the sources listed in that
-// source map, to any file on the disk and copies them into the output.
-func IgnoreSourceMapComment(code string, loader esbuild.Loader) string {
-	if !strings.Contains(code, " sourceMappingURL=") {
-		return code
-	}
-	if loader == esbuild.LoaderCSS {
-		// CSS can hide an appended comment in an open string or url token
-		return strings.ReplaceAll(code, " sourceMappingURL=", " sourceMappingURL:")
-	}
-	// the last comment wins and esbuild skips a URL with this scheme
-	return code + "\n//# sourceMappingURL=about:blank"
-}
-
 func Transform(options TransformOptions, importMap *importmap.ImportMap, version int, target esbuild.Target) (out *TransformOutput, err error) {
 	loader := esbuild.LoaderJS
 	sourceCode := options.Code
@@ -106,7 +91,7 @@ func Transform(options TransformOptions, importMap *importmap.ImportMap, version
 	}
 	stdin := &esbuild.StdinOptions{
 		Sourcefile: filename,
-		Contents:   IgnoreSourceMapComment(sourceCode, loader),
+		Contents:   sourceCode,
 		Loader:     loader,
 	}
 	solidJSXRuntimes := set.New[string]()

@@ -572,7 +572,8 @@ func TestBuildModuleSourceMapFileRead(t *testing.T) {
 	dataURL := "data:application/json;base64," + base64.StdEncoding.EncodeToString([]byte(`{"version":3,"sources":["../../../secret.txt"],"names":[],"mappings":"AAAA"}`))
 	for name, contents := range map[string]string{
 		filepath.Join(root, "secret.txt"):     "top-secret",
-		filepath.Join(pkgDir, "index.js"):     "import \"./style.css\";\nexport * from \"./a.js\";\nexport * from \"./b.ts\";\nexport const c = 3;\n//# sourceMappingURL=index.js.map",
+		filepath.Join(pkgDir, "index.js"):     "import \"./style.css\";\nexport * from \"./a.js\";\nexport * from \"./b.ts\";\nexport * from \"./d\";\nexport const c = 3;\n//# sourceMappingURL=index.js.map",
+		filepath.Join(pkgDir, "d"):            "export const d = 4;\n//# sourceMappingURL=" + dataURL,
 		filepath.Join(pkgDir, "index.js.map"): `{"version":3,"sources":["` + fileURL + `"],"names":[],"mappings":"AAAA"}`,
 		filepath.Join(pkgDir, "a.js"):         "export const a = 1;\n/*# sourceMappingURL=" + dataURL + " */",
 		filepath.Join(pkgDir, "a.js.map"):     `{"version":3,"sources":["../../../secret.txt"],"names":[],"mappings":"AAAA"}`,
