@@ -31,15 +31,15 @@ func loginCommand() error {
 		return err
 	}
 	api := apiClient{origin: origin}
-	var attempt struct{ Code, Secret, UserCode string }
+	var attempt struct{ Code, Secret string }
 	if err := api.post("auth", nil, "", http.StatusCreated, &attempt); err != nil {
 		return err
 	}
-	if attempt.Code == "" || attempt.Secret == "" || attempt.UserCode == "" {
+	if attempt.Code == "" || attempt.Secret == "" {
 		return errors.New("invalid login response")
 	}
 	code := url.QueryEscape(attempt.Code)
-	fmt.Printf("Open %s/auth/verify?code=%s, enter the code %s, and sign in with GitHub.\n", origin, code, attempt.UserCode)
+	fmt.Printf("Open %s/auth/verify?code=%s and sign in with GitHub.\n", origin, code)
 	api.token = attempt.Secret
 	for deadline := time.Now().Add(10 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
 		var result struct {

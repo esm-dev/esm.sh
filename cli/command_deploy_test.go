@@ -32,7 +32,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 					t.Error("unexpected credentials on login start")
 				}
 				w.WriteHeader(http.StatusCreated)
-				io.WriteString(w, `{"code":"abcd2345xyz","secret":"poll-secret","userCode":"ABCD-2345"}`)
+				io.WriteString(w, `{"code":"abcd2345xyz","secret":"poll-secret"}`)
 				return
 			}
 			if r.URL.Query().Get("code") != "abcd2345xyz" || r.Header.Get("Authorization") != "Bearer poll-secret" {
@@ -126,7 +126,7 @@ func TestLoginDeployAndPurge(t *testing.T) {
 			}
 		}
 		if command == "login" {
-			if string(output) != "Open "+origin+"/auth/verify?code=abcd2345xyz, enter the code ABCD-2345, and sign in with GitHub.\nSigned in as test-user\n" {
+			if string(output) != "Open "+origin+"/auth/verify?code=abcd2345xyz and sign in with GitHub.\nSigned in as test-user\n" {
 				t.Fatal("unexpected login output")
 			}
 			filename := filepath.Join(dir, ".esm.sh", "authInfo")

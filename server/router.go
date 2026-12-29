@@ -496,8 +496,8 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			writeBody(w, data)
 			return
 
-		case "/auth/verify":
-			githubOAuthLogin(w, r, logger)
+		case "/auth/verify", "/_oauth":
+			githubOAuthLogin(w, r, pathname == "/_oauth", logger)
 			return
 
 		case "/purge":
