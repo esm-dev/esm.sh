@@ -140,6 +140,31 @@ func TestNpmStoreKeys(t *testing.T) {
 	})
 }
 
+func TestNpmStoreMissingPackage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := useNpmStore(t)
+		release := s.use("missing@1.0.0", time.Hour)
+		if len(s.items) != 1 {
+			t.Fatal("a package in use is not tracked")
+		}
+		release()
+		fs, err := storage.NewFSStorage(filepath.Join(config.WorkDir, "storage"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		logger := new(log.Logger)
+		logger.SetOutput(io.Discard)
+		res := httptest.NewRecorder()
+		esmRouter(fs, logger).ServeHTTP(res, httptest.NewRequest(http.MethodGet, "http://localhost/missing@2.0.0/a.wasm?module", nil))
+		if res.Code != 200 {
+			t.Fatalf("request = %d: %s", res.Code, res.Body.String())
+		}
+		if len(s.items) != 0 {
+			t.Fatalf("tracked packages that are not installed: %v", s.items)
+		}
+	})
+}
+
 func TestNpmStoreActiveUse(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := useNpmStore(t)

@@ -1040,7 +1040,7 @@ func esmRouter(esmStorage storage.Storage, logger *log.Logger) http.Handler {
 			return
 		}
 
-		// keep this after the redirects and GitHub assets, they would add a TTL for a package never installed
+		// keep this after the redirects and GitHub assets, they do not read the package
 		if pathKind == RawFile {
 			defer useNpmPackage(r.Context(), esmPath.PackageId())()
 		}
