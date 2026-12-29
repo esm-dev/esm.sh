@@ -6,6 +6,8 @@ const (
 	maxAssetFileSize      = 50 * MB
 	maxPackageTarballSize = 256 * MB
 	lruCacheCapacity      = 10000
+	// max bytes the "*" replacement can add to the targets of an `exports`/`imports` pattern
+	maxAsteriskGrowth = 64 << 10
 )
 
 // css packages

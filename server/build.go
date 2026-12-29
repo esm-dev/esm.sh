@@ -63,6 +63,8 @@ type BuildContext struct {
 	cjsRequires [][3]string
 	smOffset    int
 	subPaths    sync.Map
+	exportKeys  []string // `exports` keys with a "*" or a module extension, the longest pattern prefix first
+	exportsOnce sync.Once
 	esmFiles    sync.Map // filename -> isESM, so a file is parsed once per build
 	depArgs     sync.Map // dependency path -> resolved build args
 }
@@ -678,9 +680,9 @@ func (ctx *BuildContext) buildModule(analyzeMode bool) (meta *BuildMeta, include
 							if key != "" {
 								v, ok = pkgJson.Imports.Get(key)
 								if s, isStr := v.(string); isStr {
-									v = strings.ReplaceAll(s, "*", diff)
+									v = replaceAsterisk(s, diff, new(maxAsteriskGrowth))
 								} else if obj, isObj := v.(npm.JSONObject); isObj {
-									v = resloveAsteriskPathMapping(obj, diff)
+									v = resloveAsteriskPathMapping(obj, diff, new(maxAsteriskGrowth))
 								}
 							}
 						}

@@ -702,7 +702,7 @@ func TestResolveEntryRegressions(t *testing.T) {
 }
 
 func TestHasSideEffects(t *testing.T) {
-	patterns := set.NewReadOnly("*.css", "./src/polyfills/**/*.js", "register.js")
+	ctx := &BuildContext{pkgJson: &npm.PackageJSON{SideEffects: *set.NewReadOnly("*.css", "./src/polyfills/**/*.js", "register.js")}}
 	for path, want := range map[string]bool{
 		"./style.css":                  true,
 		"./a/b/style.css":              true,
@@ -717,17 +717,44 @@ func TestHasSideEffects(t *testing.T) {
 		"./src/polyfills.js":           false,
 		"./src/polyfills/a.js/foo.cjs": false,
 	} {
-		if got := hasSideEffects(*patterns, path); got != want {
+		if got := ctx.hasSideEffects(path); got != want {
 			t.Errorf("hasSideEffects(%q) = %v, want %v", path, got, want)
 		}
 	}
 	// many "**" groups must not backtrack exponentially
-	patterns = set.NewReadOnly(strings.Repeat("**/a/", 16) + "b")
-	if hasSideEffects(*patterns, strings.Repeat("a/", 60)+"c") {
+	ctx.pkgJson.SideEffects = *set.NewReadOnly(strings.Repeat("**/a/", 16) + "b")
+	if ctx.hasSideEffects(strings.Repeat("a/", 60) + "c") {
 		t.Error("unexpected match")
 	}
-	if !hasSideEffects(*patterns, strings.Repeat("x/a/", 16)+"b") {
+	if !ctx.hasSideEffects(strings.Repeat("x/a/", 16) + "b") {
 		t.Error("expected match")
+	}
+	// a canceled build stops matching
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	ctx.ctx = canceled
+	if !ctx.hasSideEffects("./index.js") {
+		t.Error("expected a canceled build to stop matching")
+	}
+}
+
+func TestReplaceAsterisk(t *testing.T) {
+	budget := 8
+	if got := replaceAsterisk("./dist/*/*.js", "foo", &budget); got != "./dist/foo/foo.js" || budget != 2 {
+		t.Errorf("got %q, budget %d", got, budget)
+	}
+	// the budget is shared by all targets of a pattern
+	obj := resloveAsteriskPathMapping(npm.NewJSONObject([]string{"import", "require"}, map[string]any{"import": "./esm/*.js", "require": "./cjs/*.js"}), "foo", new(4))
+	if v, _ := obj.Get("import"); v != "./esm/foo.js" {
+		t.Errorf("import = %q", v)
+	}
+	if v, _ := obj.Get("require"); v != "./cjs/*.js" {
+		t.Errorf("require = %q", v)
+	}
+	// many "*" with a long match must not allocate
+	target, diff := strings.Repeat("*", 1<<16), strings.Repeat("a", 1<<16)
+	if got := replaceAsterisk(target, diff, new(maxAsteriskGrowth)); got != target {
+		t.Error("expected the target as-is")
 	}
 }
 

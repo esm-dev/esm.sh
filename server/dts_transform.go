@@ -207,7 +207,7 @@ func transformDTS(ctx *BuildContext, dts string, buildArgsPrefix string, transfo
 				return specifier, nil
 			}
 			if pattern != "" {
-				target = strings.ReplaceAll(target, "*", match)
+				target = replaceAsterisk(target, match, new(maxAsteriskGrowth))
 			}
 			rawSpecifier = target
 			specifier = normalizeImportSpecifier(target)
