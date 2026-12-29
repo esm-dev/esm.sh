@@ -7,7 +7,7 @@ require (
 	github.com/andybalholm/brotli v1.2.3
 	github.com/gorilla/websocket v1.5.3
 	github.com/hashicorp/golang-lru/v2 v2.0.7
-	github.com/ije/esbuild-internal v0.28.3-0.20261229024654-64c1019da7e7
+	github.com/ije/esbuild-internal v0.28.3-0.20261229031720-fe927de049b1
 	github.com/ije/gox v0.10.4
 	go.etcd.io/bbolt v1.5.0
 	golang.org/x/crypto v0.57.0

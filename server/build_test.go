@@ -568,17 +568,30 @@ func TestBuildModuleSourceMapFileRead(t *testing.T) {
 	root := t.TempDir()
 	wd := filepath.Join(root, "build")
 	pkgDir := filepath.Join(wd, "node_modules", "example")
-	fileURL := "file://" + filepath.ToSlash(root) + "/secret.txt"
-	dataURL := "data:application/json;base64," + base64.StdEncoding.EncodeToString([]byte(`{"version":3,"sources":["../../../secret.txt"],"names":[],"mappings":"AAAA"}`))
+	depDir := filepath.Join(root, "store", "dep")
+	rootURL := "file://" + filepath.ToSlash(root)
+	sourceMap := func(source string) string {
+		return `{"version":3,"sources":["` + source + `"],"names":[],"mappings":"AAAA"}`
+	}
+	dataURL := "data:application/json;base64," + base64.StdEncoding.EncodeToString([]byte(sourceMap("../../../secret.txt")))
 	for name, contents := range map[string]string{
-		filepath.Join(root, "secret.txt"):     "top-secret",
-		filepath.Join(pkgDir, "index.js"):     "import \"./style.css\";\nexport * from \"./a.js\";\nexport * from \"./b.ts\";\nexport * from \"./d\";\nexport const c = 3;\n//# sourceMappingURL=index.js.map",
-		filepath.Join(pkgDir, "d"):            "export const d = 4;\n//# sourceMappingURL=" + dataURL,
-		filepath.Join(pkgDir, "index.js.map"): `{"version":3,"sources":["` + fileURL + `"],"names":[],"mappings":"AAAA"}`,
-		filepath.Join(pkgDir, "a.js"):         "export const a = 1;\n/*# sourceMappingURL=" + dataURL + " */",
-		filepath.Join(pkgDir, "a.js.map"):     `{"version":3,"sources":["../../../secret.txt"],"names":[],"mappings":"AAAA"}`,
-		filepath.Join(pkgDir, "b.ts"):         "export const b: number = 2;\n//@ sourceMappingURL=a.js.map",
-		filepath.Join(pkgDir, "style.css"):    "a { color: red }\n/*# sourceMappingURL=" + dataURL + " */\nb { background: url(x",
+		filepath.Join(root, "secret.txt"):      "top-secret",
+		filepath.Join(root, "secret.map"):      `{"version":3,"sources":["secret.js"],"sourcesContent":["top-secret"],"names":[],"mappings":"AAAA"}`,
+		filepath.Join(pkgDir, "index.js"):      "import \"./style.css\";\nexport * from \"./a.js\";\nexport * from \"./b.ts\";\nexport * from \"./c.js\";\nexport * from \"./d\";\nexport * from \"./e.js\";\nexport * from \"./f.js\";\nexport * from \"dep\";",
+		filepath.Join(pkgDir, "a.js"):          "export const a = 1;\n//# sourceMappingURL=a.js.map",
+		filepath.Join(pkgDir, "a.js.map"):      sourceMap(rootURL + "/secret.txt"),
+		filepath.Join(pkgDir, "b.ts"):          "export const b: number = 2;\n/*# sourceMappingURL=" + dataURL + " */",
+		filepath.Join(pkgDir, "c.js"):          "export const c = 3;\n//# sourceMappingURL=../../../secret.map",
+		filepath.Join(pkgDir, "d"):             "export const d = 4;\n//@ sourceMappingURL=" + rootURL + "/secret.map",
+		filepath.Join(pkgDir, "e.js"):          "export const e = 5;\n//# sourceMappingURL=e.js.map",
+		filepath.Join(pkgDir, "e.js.map"):      sourceMap("%2e%2e/%2e%2e/%2e%2e/secret.txt"),
+		filepath.Join(pkgDir, "f.js"):          "export const f = 6;\n//# sourceMappingURL=f.js.map",
+		filepath.Join(pkgDir, "f.js.map"):      sourceMap("src/f.ts"),
+		filepath.Join(pkgDir, "src", "f.ts"):   "export const f: number = 6; // original",
+		filepath.Join(pkgDir, "style.css"):     "a { color: red }\n/*# sourceMappingURL=" + dataURL + " */",
+		filepath.Join(depDir, "index.js"):      "export const dep = 7;\n//# sourceMappingURL=index.js.map",
+		filepath.Join(depDir, "index.js.map"):  sourceMap("%2e%2e/secret.txt"),
+		filepath.Join(depDir, "../secret.txt"): "top-secret",
 	} {
 		if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
 			t.Fatal(err)
@@ -586,6 +599,10 @@ func TestBuildModuleSourceMapFileRead(t *testing.T) {
 		if err := os.WriteFile(name, []byte(contents), 0644); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// "dep/../secret.txt" is in the build directory by its name, but the link leads it out
+	if err := os.Symlink(depDir, filepath.Join(wd, "node_modules", "dep")); err != nil {
+		t.Fatal(err)
 	}
 	logger, err := log.New("")
 	if err != nil {
@@ -608,13 +625,14 @@ func TestBuildModuleSourceMapFileRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		sourceMap, err := io.ReadAll(f)
+		data, err := io.ReadAll(f)
 		f.Close()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(sourceMap), "export const c = 3;") || strings.Contains(string(sourceMap), "top-secret") {
-			t.Fatalf("unexpected source map: %s", sourceMap)
+		// the source in the package is still read
+		if !strings.Contains(string(data), "// original") || strings.Contains(string(data), "top-secret") {
+			t.Fatalf("unexpected source map: %s", data)
 		}
 	}
 }
