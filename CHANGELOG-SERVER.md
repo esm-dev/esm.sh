@@ -1,6 +1,6 @@
 # Server Changelog
 
-## v140_5
+## v150
 
 * Add no-build website deployments. `POST /deploy` publishes a website to `<appid>.<websiteHost>`, with HTML, SPA routes, static assets, and compiled TypeScript, JSX, Vue, Svelte, and Tailwind CSS. (#1526, #1530)
 * Add GitHub login for the CLI with `POST /auth`, `GET /auth/verify`, and `POST /auth/whoami`. Set `githubClientId` and `githubClientSecret`, and use `/_oauth` as the OAuth callback URL. (#1526, #1538)
