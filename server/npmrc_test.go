@@ -1356,3 +1356,55 @@ func TestPackumentCacheMissesNewVersion(t *testing.T) {
 		t.Fatalf("2.0.0 resolved to %v, %v", p, err)
 	}
 }
+
+// the decoder ignores the case of keys, so a package.json can carry a second version or name
+func TestPackageIdentityIsNotTakenFromPackageJson(t *testing.T) {
+	workDir := config.WorkDir
+	config.WorkDir = t.TempDir()
+	t.Cleanup(func() { config.WorkDir = workDir })
+	const manifest = `{"version":"1.0.0","Version":"x/../other@1.0.0","name":%q,"Name":"other"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name, version, _ := strings.Cut(r.URL.Path[1:], "/")
+		pkg := fmt.Sprintf(manifest, name)
+		if version == "" {
+			pkg = `{"dist-tags":{"latest":"1.0.0"},"time":{"1.0.0":"2020-01-01T00:00:00.000Z"},"versions":{"1.0.0":` + pkg + `}}`
+		}
+		io.WriteString(w, pkg)
+	}))
+	defer srv.Close()
+	reg := &NpmRegistry{NpmRegistryConfig: NpmRegistryConfig{Registry: srv.URL + "/"}}
+	npmrc := &NpmRC{globalRegistry: reg}
+	installed := filepath.Join(npmrc.StoreDir(), "installed@1.0.0", "node_modules", "installed", "package.json")
+	if err := os.MkdirAll(filepath.Dir(installed), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(installed, fmt.Appendf(nil, manifest, "installed"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, route := range []uint32{versionRouteAvailable, versionRouteUnavailable} {
+		reg.versionRoute.Store(route)
+		for i, version := range []string{"1.0.0", "v1.0.0", "^1.0.0", "2024-01-01", "latest"} {
+			for _, name := range []string{"installed", fmt.Sprintf("fresh-%d-%d", route, i)} {
+				esm, _, _, _, _, err := parseEsmPathContext(context.Background(), npmrc, "/"+name+"@"+version)
+				if version == "latest" && route == versionRouteAvailable {
+					// the version route of a dist tag has no other source for the version
+					if err == nil {
+						t.Errorf("%s@%s: resolved to %q", name, version, esm.PkgVersion)
+					}
+				} else if err != nil || esm.PkgVersion != "1.0.0" {
+					t.Errorf("%s@%s: resolved to %q, %v", name, version, esm.PkgVersion, err)
+				}
+			}
+		}
+	}
+
+	if p, err := npmrc.installPackage(npm.Package{Name: "installed", Version: "1.0.0"}); err != nil || p.Name != "installed" || p.Version != "1.0.0" {
+		t.Errorf("install: %+v, %v", p, err)
+	}
+	for _, version := range []string{"x/../other@1.0.0", "x/../../other", "x/./1.0.0"} {
+		if _, err := npmrc.installPackage(npm.Package{Name: "installed", Version: version}); err == nil || err.Error() != "invalid package path" {
+			t.Errorf("install %q: %v", version, err)
+		}
+	}
+}
