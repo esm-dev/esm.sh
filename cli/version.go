@@ -9,4 +9,4 @@ Options:
 `
 
 // could be overridden by `-ldflags`
-var VERSION = "v0.2.0"
+var VERSION = "v0.3.0"
