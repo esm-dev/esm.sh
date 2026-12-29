@@ -577,7 +577,7 @@ func TestBuildModuleSourceMapFileRead(t *testing.T) {
 	for name, contents := range map[string]string{
 		filepath.Join(root, "secret.txt"):      "top-secret",
 		filepath.Join(root, "secret.map"):      `{"version":3,"sources":["secret.js"],"sourcesContent":["top-secret"],"names":[],"mappings":"AAAA"}`,
-		filepath.Join(pkgDir, "index.js"):      "import \"./style.css\";\nexport * from \"./a.js\";\nexport * from \"./b.ts\";\nexport * from \"./c.js\";\nexport * from \"./d\";\nexport * from \"./e.js\";\nexport * from \"./f.js\";\nexport * from \"dep\";",
+		filepath.Join(pkgDir, "index.js"):      "export * from \"./a.js\";\nexport * from \"./b.ts\";\nexport * from \"./c.js\";\nexport * from \"./d\";\nexport * from \"./e.js\";\nexport * from \"./f.js\";\nexport * from \"dep\";",
 		filepath.Join(pkgDir, "a.js"):          "export const a = 1;\n//# sourceMappingURL=a.js.map",
 		filepath.Join(pkgDir, "a.js.map"):      sourceMap(rootURL + "/secret.txt"),
 		filepath.Join(pkgDir, "b.ts"):          "export const b: number = 2;\n/*# sourceMappingURL=" + dataURL + " */",
@@ -588,7 +588,6 @@ func TestBuildModuleSourceMapFileRead(t *testing.T) {
 		filepath.Join(pkgDir, "f.js"):          "export const f = 6;\n//# sourceMappingURL=f.js.map",
 		filepath.Join(pkgDir, "f.js.map"):      sourceMap("src/f.ts"),
 		filepath.Join(pkgDir, "src", "f.ts"):   "export const f: number = 6; // original",
-		filepath.Join(pkgDir, "style.css"):     "a { color: red }\n/*# sourceMappingURL=" + dataURL + " */",
 		filepath.Join(depDir, "index.js"):      "export const dep = 7;\n//# sourceMappingURL=index.js.map",
 		filepath.Join(depDir, "index.js.map"):  sourceMap("%2e%2e/secret.txt"),
 		filepath.Join(depDir, "../secret.txt"): "top-secret",

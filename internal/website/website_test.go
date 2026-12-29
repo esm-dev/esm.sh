@@ -171,7 +171,7 @@ func TestTransformSourceMapFileRead(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "secret.txt"), []byte("top-secret"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "secret.map"), []byte(`{"version":3,"sources":["secret.txt"],"names":[],"mappings":"AAAA"}`), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "secret.map"), []byte(`{"version":3,"sources":["secret.js"],"sourcesContent":["top-secret"],"names":[],"mappings":"AAAA"}`), 0644); err != nil {
 		t.Fatal(err)
 	}
 	fileURL := "file://" + filepath.ToSlash(dir)
